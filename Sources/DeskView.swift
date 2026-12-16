@@ -1,0 +1,293 @@
+import SwiftUI
+
+struct DeskView: View {
+    @ObservedObject var engine: StatusEngine
+    @State private var hoveredAgent: AgentID? = nil
+
+    var body: some View {
+        let preset = engine.sizePreset
+        VStack(spacing: 6) {
+            HStack(spacing: preset.slotSpacing) {
+                ForEach(engine.visibleSnapshots) { snap in
+                    let custom = engine.customization(for: snap.id)
+                    AgentSpriteSlot(
+                        snapshot: snap,
+                        frame: engine.animFrame,
+                        preset: preset,
+                        accessory: custom.accessory,
+                        colorTint: custom.colorTint,
+                        isSelected: engine.selectedAgent == snap.id,
+                        isHovered: hoveredAgent == snap.id
+                    )
+                    .onHover { inside in
+                        hoveredAgent = inside ? snap.id : (hoveredAgent == snap.id ? nil : hoveredAgent)
+                    }
+                    .onTapGesture(count: 2) {
+                        engine.jumpToAgent(snap.id)
+                    }
+                    .onTapGesture(count: 1) {
+                        withAnimation(.spring(response: 0.22, dampingFraction: 0.82)) {
+                            if engine.selectedAgent == snap.id {
+                                engine.selectAgent(nil)
+                            } else {
+                                engine.selectAgent(snap.id, autoCloseSeconds: 5.0)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 12)
+            .padding(.bottom, 2)
+
+            if let selectedId = engine.selectedAgent,
+               let snap = engine.snapshots.first(where: { $0.id == selectedId }) {
+                AgentDetailDrawer(
+                    snapshot: snap,
+                    onJump: {
+                        engine.jumpToAgent(snap.id)
+                        engine.selectAgent(nil)
+                    },
+                    onAck: {
+                        engine.acknowledge(agent: snap.id)
+                        engine.selectAgent(nil)
+                    },
+                    onClose: {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            engine.selectAgent(nil)
+                        }
+                    }
+                )
+                .onHover { inside in
+                    engine.isDrawerHovered = inside
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+            }
+        }
+        .padding(.bottom, 6)
+        .background(Color.clear)
+    }
+}
+
+struct AgentSpriteSlot: View {
+    let snapshot: AgentSnapshot
+    let frame: Int
+    let preset: PetSizePreset
+    let accessory: PetAccessory
+    let colorTint: PetColorTint
+    let isSelected: Bool
+    let isHovered: Bool
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ZStack(alignment: .topTrailing) {
+                PixelSpriteView(
+                    agent: snapshot.id,
+                    state: snapshot.state,
+                    frame: frame,
+                    pixelSize: preset.pixelSize,
+                    accessory: accessory,
+                    colorTint: colorTint
+                )
+                .frame(width: preset.spriteFrame, height: preset.spriteFrame)
+                .background(
+                    Group {
+                        if snapshot.state.needsAttention {
+                            Circle()
+                                .fill(snapshot.state.badgeColor.opacity(frame % 2 == 0 ? 0.30 : 0.12))
+                                .blur(radius: 6)
+                        } else if snapshot.state == .waitingReply {
+                            Circle()
+                                .fill(snapshot.state.badgeColor.opacity(frame % 4 < 2 ? 0.24 : 0.10))
+                                .blur(radius: 5)
+                        } else if isSelected || isHovered {
+                            Circle()
+                                .fill(snapshot.id.primaryColor.opacity(0.18))
+                                .blur(radius: 5)
+                        }
+                    }
+                )
+
+                if snapshot.state != .offline {
+                    StatusBubblePixelView(
+                        state: snapshot.state,
+                        frame: frame,
+                        pixelSize: preset.bubblePixelSize
+                    )
+                    .frame(width: 26, height: 24)
+                    .offset(x: 8, y: -10)
+                }
+            }
+
+            HStack(spacing: 3) {
+                Circle()
+                    .fill(snapshot.state.badgeColor)
+                    .frame(width: 4.5, height: 4.5)
+                    .shadow(color: (snapshot.state.needsAttention || snapshot.state == .waitingReply) ? snapshot.state.badgeColor : .black.opacity(0.7), radius: 2)
+
+                Text(snapshot.id.shortLabel)
+                    .font(.system(size: preset == .large ? 10.5 : 9.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(.white)
+                    .shadow(color: .black.opacity(0.95), radius: 1.5, x: 0, y: 1)
+            }
+            .padding(.horizontal, 4.5)
+            .padding(.vertical, 1.5)
+            .background(
+                Capsule()
+                    .fill(Color.black.opacity(isSelected ? 0.65 : ((snapshot.state.needsAttention || snapshot.state == .waitingReply) ? 0.56 : 0.34)))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(
+                                (snapshot.state.needsAttention || snapshot.state == .waitingReply)
+                                    ? snapshot.state.badgeColor.opacity(0.9)
+                                    : (isSelected ? snapshot.id.primaryColor.opacity(0.8) : Color.clear),
+                                lineWidth: 1
+                            )
+                    )
+            )
+        }
+        .scaleEffect(isHovered ? 1.07 : 1.0)
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .contentShape(Rectangle())
+    }
+}
+
+struct AgentDetailDrawer: View {
+    let snapshot: AgentSnapshot
+    let onJump: () -> Void
+    let onAck: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(snapshot.state.badgeColor)
+                    .frame(width: 7, height: 7)
+
+                Text(snapshot.id.displayName)
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .foregroundColor(.white)
+
+                Text(snapshot.state.label)
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(snapshot.state.badgeColor.opacity(0.85))
+                    )
+
+                Spacer()
+
+                Text(snapshot.elapsedFormatted)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.65))
+
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(.white.opacity(0.6))
+                        .frame(width: 18, height: 18)
+                }
+                .buttonStyle(.plain)
+            }
+
+            Text(snapshot.taskSummary)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(.white.opacity(0.95))
+                .lineLimit(2)
+
+            if !snapshot.detailText.isEmpty {
+                Text(snapshot.detailText)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.white.opacity(0.68))
+                    .lineLimit(2)
+            }
+
+            if let claimed = snapshot.hubInfo.claimedTaskTitle {
+                HStack(spacing: 4) {
+                    Text("AI_Hub:")
+                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                        .foregroundColor(snapshot.id.accentColor)
+                    Text(claimed)
+                        .font(.system(size: 9.5))
+                        .foregroundColor(.white.opacity(0.8))
+                        .lineLimit(1)
+                }
+            } else if let logLine = snapshot.hubInfo.latestLogLine {
+                HStack(spacing: 4) {
+                    Text("Log:")
+                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.5))
+                    Text(logLine)
+                        .font(.system(size: 9.5))
+                        .foregroundColor(.white.opacity(0.72))
+                        .lineLimit(1)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button(action: onJump) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.up.forward.app")
+                            .font(.system(size: 10))
+                        Text("跳转窗口")
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5)
+                            .fill(snapshot.id.primaryColor.opacity(0.88))
+                    )
+                }
+                .buttonStyle(.plain)
+
+                if snapshot.state.needsAttention || snapshot.state == .waitingReply {
+                    Button(action: onAck) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text("已知晓")
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundColor(.white.opacity(0.92))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5)
+                                .fill(Color.white.opacity(0.16))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer()
+
+                Text(snapshot.sourceLabel)
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.45))
+            }
+            .padding(.top, 2)
+        }
+        .padding(10)
+        .frame(width: 276)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color(hex: "#151824").opacity(0.90))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(
+                            (snapshot.state.needsAttention || snapshot.state == .waitingReply)
+                                ? snapshot.state.badgeColor.opacity(0.85)
+                                : snapshot.id.primaryColor.opacity(0.45),
+                            lineWidth: 1.2
+                        )
+                )
+        )
+        .shadow(color: .black.opacity(0.42), radius: 10, x: 0, y: 4)
+    }
+}
