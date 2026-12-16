@@ -178,12 +178,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func updateDetailPopup(for selected: AgentID?) {
-        guard isVisible, selected != nil else {
+        guard isVisible, let selected else {
             detailPanel.orderOut(nil)
             return
         }
         quotaPanel.orderOut(nil)
-        positionPopup(detailPanel, size: NSSize(width: 294, height: 168))
+        let hasQuota = engine.snapshots.first(where: { $0.id == selected })?.quota?.hasAnyValue ?? false
+        positionPopup(detailPanel, size: NSSize(width: 294, height: hasQuota ? 204 : 168))
         detailPanel.orderFrontRegardless()
     }
 

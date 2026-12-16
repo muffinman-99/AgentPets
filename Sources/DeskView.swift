@@ -394,6 +394,18 @@ struct AgentDetailDrawer: View {
                     .lineLimit(2)
             }
 
+            if let quota = snapshot.quota, quota.hasAnyValue {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let fiveH = quota.fiveHourPercent {
+                        inlineQuotaRow(label: "5h额度", percent: fiveH, reset: quota.fiveHourReset)
+                    }
+                    if let week = quota.weeklyPercent {
+                        inlineQuotaRow(label: "周额度", percent: week, reset: quota.weeklyReset)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
             if let claimed = snapshot.hubInfo.claimedTaskTitle {
                 HStack(spacing: 4) {
                     Text("AI_Hub:")
@@ -477,5 +489,33 @@ struct AgentDetailDrawer: View {
                 )
         )
         .shadow(color: .black.opacity(0.42), radius: 10, x: 0, y: 4)
+    }
+
+    private func inlineQuotaRow(label: String, percent: Double, reset: String?) -> some View {
+        let clamped = min(100, max(0, percent))
+        let barColor: Color = clamped >= 85 ? Color(hex: "#FF5C77") : (clamped >= 60 ? Color(hex: "#FBBF24") : Color(hex: "#4ADE80"))
+        return HStack(spacing: 6) {
+            Text(label)
+                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .foregroundColor(.white.opacity(0.7))
+                .frame(width: 40, alignment: .leading)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 2.5).fill(Color.white.opacity(0.14))
+                    RoundedRectangle(cornerRadius: 2.5).fill(barColor)
+                        .frame(width: max(2, geo.size.width * CGFloat(clamped / 100.0)))
+                }
+            }
+            .frame(height: 5)
+            Text("\(Int(clamped.rounded()))%")
+                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .foregroundColor(barColor)
+                .frame(width: 28, alignment: .trailing)
+            if let reset, !reset.isEmpty {
+                Text(reset)
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.5))
+            }
+        }
     }
 }
