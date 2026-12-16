@@ -25,6 +25,11 @@ final class StatusEngine: ObservableObject {
             onWindowModeChanged?(windowMode)
         }
     }
+    @Published var backgroundStyle: DeskBackgroundStyle = .transparent {
+        didSet {
+            UserDefaults.standard.set(backgroundStyle.rawValue, forKey: "AgentPets.bgStyle")
+        }
+    }
     @Published var isMuted: Bool = false {
         didSet {
             UserDefaults.standard.set(isMuted, forKey: "AgentPets.isMuted")
@@ -100,6 +105,10 @@ final class StatusEngine: ObservableObject {
         if let savedMode = UserDefaults.standard.string(forKey: "AgentPets.windowMode"),
            let mode = DeskWindowMode(rawValue: savedMode) {
             self.windowMode = mode
+        }
+        if let savedBg = UserDefaults.standard.string(forKey: "AgentPets.bgStyle"),
+           let bg = DeskBackgroundStyle(rawValue: savedBg) {
+            self.backgroundStyle = bg
         }
         if let savedSize = UserDefaults.standard.string(forKey: "AgentPets.sizePreset"),
            let preset = PetSizePreset(rawValue: savedSize) {

@@ -258,6 +258,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         sizeRoot.submenu = sizeMenu
         menu.addItem(sizeRoot)
 
+        // Background style submenu
+        let bgMenu = NSMenu()
+        for style in DeskBackgroundStyle.allCases {
+            let opt = NSMenuItem(
+                title: style.rawValue,
+                action: #selector(setBackgroundStyle(_:)),
+                keyEquivalent: ""
+            )
+            opt.representedObject = style.rawValue
+            opt.state = (engine.backgroundStyle == style) ? .on : .off
+            opt.target = self
+            bgMenu.addItem(opt)
+        }
+        let bgRoot = NSMenuItem(title: "背景样式（当前：\(engine.backgroundStyle.rawValue)）", action: nil, keyEquivalent: "")
+        bgRoot.submenu = bgMenu
+        menu.addItem(bgRoot)
+
         let toggleItem = NSMenuItem(
             title: isVisible ? "隐藏桌面小精灵" : "显示桌面小精灵",
             action: #selector(toggleVisibility),
@@ -354,6 +371,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let raw = sender.representedObject as? String,
               let preset = PetSizePreset(rawValue: raw) else { return }
         engine.sizePreset = preset
+        rebuildMenu()
+    }
+
+    @objc private func setBackgroundStyle(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let style = DeskBackgroundStyle(rawValue: raw) else { return }
+        engine.backgroundStyle = style
         rebuildMenu()
     }
 

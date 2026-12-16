@@ -327,6 +327,12 @@ enum DeskWindowMode: String, CaseIterable {
     case desktop = "贴在桌面"
 }
 
+enum DeskBackgroundStyle: String, CaseIterable {
+    case transparent = "无背景（透明悬浮）"
+    case frosted = "毛玻璃半透明底"
+    case darkCard = "深色胶囊底"
+}
+
 extension Color {
     init(hex: String) {
         let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)

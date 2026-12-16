@@ -38,7 +38,8 @@ struct DeskView: View {
             }
             .padding(.horizontal, 10)
             .padding(.top, 12)
-            .padding(.bottom, 2)
+            .padding(.bottom, 6)
+            .background(deskRowBackground(style: engine.backgroundStyle))
 
             if let selectedId = engine.selectedAgent,
                let snap = engine.snapshots.first(where: { $0.id == selectedId }) {
@@ -66,6 +67,34 @@ struct DeskView: View {
         }
         .padding(.bottom, 6)
         .background(Color.clear)
+    }
+
+    @ViewBuilder
+    private func deskRowBackground(style: DeskBackgroundStyle) -> some View {
+        switch style {
+        case .transparent:
+            Color.clear
+        case .frosted:
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color(hex: "#141824").opacity(0.32))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 3)
+        case .darkCard:
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(hex: "#141824").opacity(0.88))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.32), radius: 10, x: 0, y: 4)
+        }
     }
 }
 
@@ -134,13 +163,13 @@ struct AgentSpriteSlot: View {
             .padding(.vertical, 1.5)
             .background(
                 Capsule()
-                    .fill(Color.black.opacity(isSelected ? 0.65 : ((snapshot.state.needsAttention || snapshot.state == .waitingReply) ? 0.56 : 0.34)))
+                    .fill(Color(hex: "#141824").opacity(isSelected ? 0.92 : ((snapshot.state.needsAttention || snapshot.state == .waitingReply) ? 0.86 : 0.78)))
                     .overlay(
                         Capsule()
                             .strokeBorder(
                                 (snapshot.state.needsAttention || snapshot.state == .waitingReply)
-                                    ? snapshot.state.badgeColor.opacity(0.9)
-                                    : (isSelected ? snapshot.id.primaryColor.opacity(0.8) : Color.clear),
+                                    ? snapshot.state.badgeColor.opacity(0.95)
+                                    : (isSelected ? snapshot.id.primaryColor.opacity(0.85) : Color.white.opacity(0.12)),
                                 lineWidth: 1
                             )
                     )

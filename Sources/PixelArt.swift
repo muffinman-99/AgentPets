@@ -64,7 +64,10 @@ struct PixelSpriteView: View {
                 }
             }
         }
-        .opacity(state == .offline ? 0.55 : 1.0)
+        // Solid opaque grayscale for offline pets so underlying text never bleeds through
+        .saturation(state == .offline ? 0.08 : 1.0)
+        .brightness(state == .offline ? -0.06 : 0.0)
+        .contrast(state == .offline ? 0.90 : 1.0)
     }
 }
 
@@ -97,6 +100,7 @@ struct StatusBubblePixelView: View {
                 }
             }
         }
+        .shadow(color: .black.opacity(0.45), radius: 1.2, x: 0, y: 1)
     }
 }
 
