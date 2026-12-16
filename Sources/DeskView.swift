@@ -6,27 +6,55 @@ import SwiftUI
 struct PetClickDragOverlay: NSViewRepresentable {
     var onSingleClick: () -> Void
     var onDoubleClick: () -> Void
+    var onHoverChanged: (Bool) -> Void
 
     func makeNSView(context: Context) -> ClickDragNSView {
         let v = ClickDragNSView()
         v.onSingleClick = onSingleClick
         v.onDoubleClick = onDoubleClick
+        v.onHoverChanged = onHoverChanged
         return v
     }
 
     func updateNSView(_ nsView: ClickDragNSView, context: Context) {
         nsView.onSingleClick = onSingleClick
         nsView.onDoubleClick = onDoubleClick
+        nsView.onHoverChanged = onHoverChanged
     }
 
     final class ClickDragNSView: NSView {
         var onSingleClick: (() -> Void)?
         var onDoubleClick: (() -> Void)?
+        var onHoverChanged: ((Bool) -> Void)?
+        private var trackingArea: NSTrackingArea?
         private var mouseDownScreenPoint: NSPoint = .zero
         private var windowStartOrigin: NSPoint = .zero
         private var isDragging = false
 
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let existing = trackingArea {
+                removeTrackingArea(existing)
+            }
+            let area = NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            )
+            addTrackingArea(area)
+            trackingArea = area
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            onHoverChanged?(true)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            onHoverChanged?(false)
+        }
 
         override func mouseDown(with event: NSEvent) {
             mouseDownScreenPoint = NSEvent.mouseLocation
@@ -81,13 +109,6 @@ struct DeskView: View {
                     isSelected: engine.selectedAgent == snap.id,
                     isHovered: engine.hoveredAgent == snap.id
                 )
-                .onHover { inside in
-                    if inside {
-                        engine.hoveredAgent = snap.id
-                    } else if engine.hoveredAgent == snap.id {
-                        engine.hoveredAgent = nil
-                    }
-                }
                 .overlay(
                     PetClickDragOverlay(
                         onSingleClick: {
@@ -100,6 +121,13 @@ struct DeskView: View {
                         onDoubleClick: {
                             engine.selectAgent(nil)
                             engine.jumpToAgent(snap.id)
+                        },
+                        onHoverChanged: { inside in
+                            if inside {
+                                engine.hoveredAgent = snap.id
+                            } else if engine.hoveredAgent == snap.id {
+                                engine.hoveredAgent = nil
+                            }
                         }
                     )
                 )
