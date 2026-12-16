@@ -66,75 +66,49 @@ struct PetClickDragOverlay: NSViewRepresentable {
 
 struct DeskView: View {
     @ObservedObject var engine: StatusEngine
-    @State private var hoveredAgent: AgentID? = nil
 
     var body: some View {
         let preset = engine.sizePreset
-        VStack(spacing: 6) {
-            HStack(spacing: preset.slotSpacing) {
-                ForEach(engine.visibleSnapshots) { snap in
-                    let custom = engine.customization(for: snap.id)
-                    AgentSpriteSlot(
-                        snapshot: snap,
-                        frame: engine.animFrame,
-                        preset: preset,
-                        accessory: custom.accessory,
-                        colorTint: custom.colorTint,
-                        isSelected: engine.selectedAgent == snap.id,
-                        isHovered: hoveredAgent == snap.id
-                    )
-                    .onHover { inside in
-                        hoveredAgent = inside ? snap.id : (hoveredAgent == snap.id ? nil : hoveredAgent)
-                    }
-                    .overlay(
-                        PetClickDragOverlay(
-                            onSingleClick: {
-                                withAnimation(.spring(response: 0.22, dampingFraction: 0.82)) {
-                                    if engine.selectedAgent == snap.id {
-                                        engine.selectAgent(nil)
-                                    } else {
-                                        engine.selectAgent(snap.id, autoCloseSeconds: 5.0)
-                                    }
-                                }
-                            },
-                            onDoubleClick: {
-                                engine.selectAgent(nil)
-                                engine.jumpToAgent(snap.id)
-                            }
-                        )
-                    )
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 12)
-            .padding(.bottom, 6)
-            .background(deskRowBackground(style: engine.backgroundStyle))
-
-            if let selectedId = engine.selectedAgent,
-               let snap = engine.snapshots.first(where: { $0.id == selectedId }) {
-                AgentDetailDrawer(
+        HStack(spacing: preset.slotSpacing) {
+            ForEach(engine.visibleSnapshots) { snap in
+                let custom = engine.customization(for: snap.id)
+                AgentSpriteSlot(
                     snapshot: snap,
-                    onJump: {
-                        engine.jumpToAgent(snap.id)
-                        engine.selectAgent(nil)
-                    },
-                    onAck: {
-                        engine.acknowledge(agent: snap.id)
-                        engine.selectAgent(nil)
-                    },
-                    onClose: {
-                        withAnimation(.easeOut(duration: 0.16)) {
-                            engine.selectAgent(nil)
-                        }
-                    }
+                    frame: engine.animFrame,
+                    preset: preset,
+                    accessory: custom.accessory,
+                    colorTint: custom.colorTint,
+                    isSelected: engine.selectedAgent == snap.id,
+                    isHovered: engine.hoveredAgent == snap.id
                 )
                 .onHover { inside in
-                    engine.isDrawerHovered = inside
+                    if inside {
+                        engine.hoveredAgent = snap.id
+                    } else if engine.hoveredAgent == snap.id {
+                        engine.hoveredAgent = nil
+                    }
                 }
-                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                .overlay(
+                    PetClickDragOverlay(
+                        onSingleClick: {
+                            if engine.selectedAgent == snap.id {
+                                engine.selectAgent(nil)
+                            } else {
+                                engine.selectAgent(snap.id, autoCloseSeconds: 5.0)
+                            }
+                        },
+                        onDoubleClick: {
+                            engine.selectAgent(nil)
+                            engine.jumpToAgent(snap.id)
+                        }
+                    )
+                )
             }
         }
+        .padding(.horizontal, 10)
+        .padding(.top, 12)
         .padding(.bottom, 6)
+        .background(deskRowBackground(style: engine.backgroundStyle))
         .background(Color.clear)
     }
 
@@ -163,6 +137,122 @@ struct DeskView: View {
                         .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
                 )
                 .shadow(color: .black.opacity(0.32), radius: 10, x: 0, y: 4)
+        }
+    }
+}
+
+struct DetailPopupHostView: View {
+    @ObservedObject var engine: StatusEngine
+
+    var body: some View {
+        Group {
+            if let selectedId = engine.selectedAgent,
+               let snap = engine.snapshots.first(where: { $0.id == selectedId }) {
+                AgentDetailDrawer(
+                    snapshot: snap,
+                    onJump: {
+                        engine.jumpToAgent(snap.id)
+                        engine.selectAgent(nil)
+                    },
+                    onAck: {
+                        engine.acknowledge(agent: snap.id)
+                        engine.selectAgent(nil)
+                    },
+                    onClose: {
+                        engine.selectAgent(nil)
+                    }
+                )
+                .onHover { inside in
+                    engine.isDrawerHovered = inside
+                }
+            } else {
+                Color.clear
+            }
+        }
+        .padding(8)
+        .background(Color.clear)
+    }
+}
+
+struct QuotaTooltipHostView: View {
+    @ObservedObject var engine: StatusEngine
+
+    var body: some View {
+        Group {
+            if let hoveredId = engine.hoveredAgent,
+               engine.selectedAgent == nil,
+               let snap = engine.snapshots.first(where: { $0.id == hoveredId }),
+               let quota = snap.quota,
+               quota.hasAnyValue {
+                QuotaBarCard(agentName: snap.id.displayName, quota: quota)
+            } else {
+                Color.clear
+            }
+        }
+        .padding(6)
+        .background(Color.clear)
+    }
+}
+
+struct QuotaBarCard: View {
+    let agentName: String
+    let quota: QuotaInfo
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("\(agentName) 额度")
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .foregroundColor(.white.opacity(0.92))
+
+            if let fiveH = quota.fiveHourPercent {
+                quotaRow(label: "5h", percent: fiveH, reset: quota.fiveHourReset)
+            }
+            if let week = quota.weeklyPercent {
+                quotaRow(label: "周", percent: week, reset: quota.weeklyReset)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(width: 196)
+        .background(
+            RoundedRectangle(cornerRadius: 9)
+                .fill(Color(hex: "#141824").opacity(0.92))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9)
+                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                )
+        )
+        .shadow(color: .black.opacity(0.36), radius: 8, x: 0, y: 3)
+    }
+
+    private func quotaRow(label: String, percent: Double, reset: String?) -> some View {
+        let clamped = min(100, max(0, percent))
+        let barColor: Color = clamped >= 85 ? Color(hex: "#FF5C77") : (clamped >= 60 ? Color(hex: "#FBBF24") : Color(hex: "#4ADE80"))
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.75))
+                Text("\(Int(clamped.rounded()))%")
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(barColor)
+                Spacer()
+                if let reset, !reset.isEmpty {
+                    Text(reset)
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.55))
+                }
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 2.5)
+                        .fill(Color.white.opacity(0.14))
+                    RoundedRectangle(cornerRadius: 2.5)
+                        .fill(barColor)
+                        .frame(width: max(2, geo.size.width * CGFloat(clamped / 100.0)))
+                }
+            }
+            .frame(height: 5)
         }
     }
 }

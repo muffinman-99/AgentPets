@@ -296,6 +296,18 @@ struct AIHubAgentInfo {
     var latestLogLine: String?
 }
 
+struct QuotaInfo: Codable, Equatable {
+    var fiveHourPercent: Double?
+    var fiveHourReset: String?
+    var weeklyPercent: Double?
+    var weeklyReset: String?
+    var updatedAt: TimeInterval?
+
+    var hasAnyValue: Bool {
+        fiveHourPercent != nil || weeklyPercent != nil
+    }
+}
+
 struct AgentSnapshot: Identifiable {
     let id: AgentID
     var state: AgentWorkState
@@ -306,6 +318,7 @@ struct AgentSnapshot: Identifiable {
     var sourceLabel: String
     var preferredAppName: String?
     var hubInfo: AIHubAgentInfo
+    var quota: QuotaInfo?
     var isProcessRunning: Bool
 
     var elapsedFormatted: String {

@@ -10,6 +10,8 @@ final class FloatingDeskPanel: NSPanel {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var panel: FloatingDeskPanel!
+    private var detailPanel: FloatingDeskPanel!
+    private var quotaPanel: FloatingDeskPanel!
     private var hostingView: NSHostingView<DeskView>!
     private var studioWindow: NSWindow?
     private var statusItem: NSStatusItem!
@@ -21,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         setupFloatingPanel()
+        setupPopupPanels()
         setupStatusBar()
         bindEngine()
     }
@@ -60,11 +63,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.orderFrontRegardless()
     }
 
+    private func setupPopupPanels() {
+        detailPanel = FloatingDeskPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 294, height: 168),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        detailPanel.isOpaque = false
+        detailPanel.backgroundColor = .clear
+        detailPanel.hasShadow = false
+        detailPanel.level = .statusBar
+        detailPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        detailPanel.hidesOnDeactivate = false
+        detailPanel.contentView = NSHostingView(rootView: DetailPopupHostView(engine: engine))
+
+        quotaPanel = FloatingDeskPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 210, height: 84),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        quotaPanel.isOpaque = false
+        quotaPanel.backgroundColor = .clear
+        quotaPanel.hasShadow = false
+        quotaPanel.ignoresMouseEvents = true
+        quotaPanel.level = .statusBar
+        quotaPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        quotaPanel.hidesOnDeactivate = false
+        quotaPanel.contentView = NSHostingView(rootView: QuotaTooltipHostView(engine: engine))
+    }
+
     private func bindEngine() {
         engine.$selectedAgent
             .receive(on: RunLoop.main)
             .sink { [weak self] selected in
-                self?.resizePanel(expanded: selected != nil)
+                self?.updateDetailPopup(for: selected)
+            }
+            .store(in: &cancellables)
+
+        engine.$hoveredAgent
+            .receive(on: RunLoop.main)
+            .sink { [weak self] hovered in
+                self?.updateQuotaTooltip(for: hovered)
             }
             .store(in: &cancellables)
 
@@ -74,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         engine.onLayoutChanged = { [weak self] in
             guard let self else { return }
-            self.resizePanel(expanded: self.engine.selectedAgent != nil)
+            self.resizeMainPanelOnly()
             self.rebuildMenu()
         }
 
@@ -94,34 +135,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         engine.onSnapshotsUpdated = { [weak self] snapshots in
             self?.updateStatusBarIcon(snapshots: snapshots)
             if self?.engine.hideOfflineAgents == true {
-                self?.resizePanel(expanded: self?.engine.selectedAgent != nil)
+                self?.resizeMainPanelOnly()
             }
         }
     }
 
-    private func resizePanel(expanded: Bool) {
-        let targetHeight = expanded ? engine.sizePreset.expandedHeight : engine.sizePreset.collapsedHeight
+    /// Resizes only the pet bar itself when count or size preset changes — NEVER on click or hover!
+    private func resizeMainPanelOnly() {
+        let targetHeight = engine.sizePreset.collapsedHeight
         let targetWidth = preferredWidth()
         var frame = panel.frame
-        let oldTop = frame.origin.y + frame.size.height
+        if abs(frame.width - targetWidth) < 0.5 && abs(frame.height - targetHeight) < 0.5 {
+            return
+        }
         let oldRight = frame.origin.x + frame.size.width
         frame.size = NSSize(width: targetWidth, height: targetHeight)
-        frame.origin.y = oldTop - targetHeight
         frame.origin.x = oldRight - targetWidth
-
         if let screen = panel.screen ?? NSScreen.main {
             let visible = screen.visibleFrame
-            if frame.origin.y < visible.minY + 8 {
-                frame.origin.y = visible.minY + 8
-            }
-            if frame.maxX > visible.maxX - 8 {
-                frame.origin.x = visible.maxX - frame.width - 8
-            }
-            if frame.minX < visible.minX + 8 {
-                frame.origin.x = visible.minX + 8
-            }
+            if frame.maxX > visible.maxX - 8 { frame.origin.x = visible.maxX - frame.width - 8 }
+            if frame.minX < visible.minX + 8 { frame.origin.x = visible.minX + 8 }
         }
-        panel.setFrame(frame, display: true, animate: true)
+        panel.setFrame(frame, display: true, animate: false)
+    }
+
+    private func positionPopup(_ popup: NSPanel, size: NSSize) {
+        let anchor = panel.frame
+        let screen = (panel.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+
+        var x = anchor.midX - size.width / 2.0
+        x = max(screen.minX + 8, min(x, screen.maxX - size.width - 8))
+
+        // Prefer placing ABOVE the pet bar when near bottom; place BELOW if near top
+        let spaceAbove = screen.maxY - anchor.maxY
+        let y: CGFloat
+        if spaceAbove >= size.height + 6 {
+            y = anchor.maxY + 4
+        } else {
+            y = max(screen.minY + 8, anchor.minY - size.height - 4)
+        }
+        popup.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
+    }
+
+    private func updateDetailPopup(for selected: AgentID?) {
+        guard isVisible, selected != nil else {
+            detailPanel.orderOut(nil)
+            return
+        }
+        quotaPanel.orderOut(nil)
+        positionPopup(detailPanel, size: NSSize(width: 294, height: 168))
+        detailPanel.orderFrontRegardless()
+    }
+
+    private func updateQuotaTooltip(for hovered: AgentID?) {
+        guard isVisible,
+              engine.selectedAgent == nil,
+              let hovered,
+              let snap = engine.snapshots.first(where: { $0.id == hovered }),
+              let quota = snap.quota,
+              quota.hasAnyValue else {
+            quotaPanel.orderOut(nil)
+            return
+        }
+        positionPopup(quotaPanel, size: NSSize(width: 210, height: 86))
+        quotaPanel.orderFrontRegardless()
     }
 
     private func applyWindowLevel(_ mode: DeskWindowMode) {
@@ -394,6 +471,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             panel.orderFrontRegardless()
         } else {
             panel.orderOut(nil)
+            detailPanel.orderOut(nil)
+            quotaPanel.orderOut(nil)
         }
         rebuildMenu()
     }

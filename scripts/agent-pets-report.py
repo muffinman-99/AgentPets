@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 STATUS_DIR = Path.home() / ".local" / "share" / "agent-pets" / "status"
+QUOTA_DIR = Path.home() / ".local" / "share" / "agent-pets" / "quota"
 SESSION_TTL_SECONDS = 1800
 
 STATE_PRIORITY = {
@@ -220,10 +221,50 @@ def handle_antigravity_hook(event_hint: str) -> None:
     sys.stdout.flush()
 
 
+def write_quota(agent: str, five_h: str, weekly: str = "", five_h_reset: str = "", weekly_reset: str = "") -> None:
+    QUOTA_DIR.mkdir(parents=True, exist_ok=True)
+    target = QUOTA_DIR / f"{agent.lower().strip()}.json"
+    payload = {"updatedAt": time.time()}
+    if five_h != "" and five_h != "-":
+        try:
+            payload["fiveHourPercent"] = float(five_h)
+        except ValueError:
+            pass
+    if weekly != "" and weekly != "-":
+        try:
+            payload["weeklyPercent"] = float(weekly)
+        except ValueError:
+            pass
+    if five_h_reset:
+        payload["fiveHourReset"] = five_h_reset
+    if weekly_reset:
+        payload["weeklyReset"] = weekly_reset
+
+    fd, tmp_path = tempfile.mkstemp(dir=str(QUOTA_DIR), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+        os.replace(tmp_path, target)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+
+
 def main() -> None:
     args = sys.argv[1:]
     if not args:
         sys.exit(0)
+
+    if args[0] == "--quota" and len(args) >= 3:
+        agent = args[1]
+        five_h = args[2]
+        weekly = args[3] if len(args) >= 4 else ""
+        five_h_reset = args[4] if len(args) >= 5 else ""
+        weekly_reset = args[5] if len(args) >= 6 else ""
+        write_quota(agent, five_h, weekly, five_h_reset, weekly_reset)
+        return
 
     if args[0] == "--hook" and len(args) >= 2:
         provider = args[1].lower()

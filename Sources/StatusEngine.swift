@@ -6,6 +6,7 @@ import Foundation
 final class StatusEngine: ObservableObject {
     @Published var snapshots: [AgentSnapshot] = []
     @Published var selectedAgent: AgentID? = nil
+    @Published var hoveredAgent: AgentID? = nil
     @Published var animFrame: Int = 0
     @Published var customizations: [AgentID: PetCustomization] = [:] {
         didSet {
@@ -62,6 +63,7 @@ final class StatusEngine: ObservableObject {
     private let processMonitor = ProcessMonitor()
     private let hubReader = AIHubReader()
     private let statusDir: URL
+    private let quotaDir: URL
     private let legacyStatusDir: URL
     private var pollTimer: Timer?
     private var animTimer: Timer?
@@ -99,8 +101,10 @@ final class StatusEngine: ObservableObject {
     init() {
         let home = FileManager.default.homeDirectoryForCurrentUser
         self.statusDir = home.appendingPathComponent(".local/share/agent-pets/status", isDirectory: true)
+        self.quotaDir = home.appendingPathComponent(".local/share/agent-pets/quota", isDirectory: true)
         self.legacyStatusDir = home.appendingPathComponent(".local/share/agent-desk/status", isDirectory: true)
         try? FileManager.default.createDirectory(at: statusDir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: quotaDir, withIntermediateDirectories: true)
 
         if let savedMode = UserDefaults.standard.string(forKey: "AgentPets.windowMode"),
            let mode = DeskWindowMode(rawValue: savedMode) {
@@ -379,6 +383,7 @@ final class StatusEngine: ObservableObject {
                     sourceLabel: "演示模式",
                     preferredAppName: defaultApps(for: agent).first,
                     hubInfo: AIHubAgentInfo(),
+                    quota: QuotaInfo(fiveHourPercent: Double((idx * 17 + 28) % 95), fiveHourReset: "2h 15m", weeklyPercent: Double((idx * 13 + 42) % 92), weeklyReset: "3d", updatedAt: now.timeIntervalSince1970),
                     isProcessRunning: st != .offline
                 )
             }
@@ -490,6 +495,7 @@ final class StatusEngine: ObservableObject {
                 sourceLabel: sourceLabel,
                 preferredAppName: preferredApp,
                 hubInfo: hub,
+                quota: readQuota(for: agent),
                 isProcessRunning: proc.isRunning
             )
 
@@ -522,6 +528,25 @@ final class StatusEngine: ObservableObject {
             if let data = try? Data(contentsOf: file),
                let payload = try? JSONDecoder().decode(HookStatusPayload.self, from: data) {
                 return payload
+            }
+        }
+        return nil
+    }
+
+    private func readQuota(for agent: AgentID) -> QuotaInfo? {
+        var candidates = [agent.rawValue]
+        if agent == .claudeApp || agent == .claudeCli {
+            candidates.append("claude")
+        } else if agent == .agyApp || agent == .agyCli {
+            candidates.append("agy")
+            candidates.append("antigravity")
+        }
+        for name in candidates {
+            let file = quotaDir.appendingPathComponent("\(name).json")
+            if let data = try? Data(contentsOf: file),
+               let info = try? JSONDecoder().decode(QuotaInfo.self, from: data),
+               info.hasAnyValue {
+                return info
             }
         }
         return nil

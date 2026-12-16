@@ -82,6 +82,17 @@ Example:
 
 Status files are stored locally as plain JSON in `~/.local/share/agent-pets/status/<agent_id>.json`.
 
+### Optional 5h / Weekly Quota Hover Bar
+
+Feed local 5-hour and weekly usage percentages to display a sleek hover progress bar above any pet (stays 100% local, zero credentials touched):
+
+```bash
+~/.local/bin/agent-pets-report --quota <agent> <5h_percent> <weekly_percent> [5h_reset] [weekly_reset]
+
+# Example (shared across Claude App & Claude CLI):
+~/.local/bin/agent-pets-report --quota claude 42 68 "2h 15m" "3d"
+```
+
 ---
 
 ## Privacy & Security

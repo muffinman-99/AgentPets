@@ -74,6 +74,17 @@ chmod +x build.sh install.sh uninstall.sh
 - **`agent_id`**：`claude_app`, `claude_cli`, `codex`, `agy_app`, `agy_cli`, `gemini`, `muse`, `cursor`, `windsurf`, `opencode`, `aider`
 - **`state`**：`working`, `thinking`, `approval`, `stuck`, `waiting_reply`, `idle`
 
+### 可选 5h / 周额度悬停进度条
+
+支持通过本地接口写入 5 小时与周额度百分比，鼠标悬停在对应小精灵上方时自动浮出迷你进度条（纯本地、零联网、不碰任何凭证）：
+
+```bash
+~/.local/bin/agent-pets-report --quota <agent> <5h百分比> <周百分比> [5h重置时间] [周重置时间]
+
+# 示例（写 claude 可同时共享给 Claude App 和 Claude CLI）：
+~/.local/bin/agent-pets-report --quota claude 42 68 "2h 15m" "3d"
+```
+
 ---
 
 ## 隐私与安全
