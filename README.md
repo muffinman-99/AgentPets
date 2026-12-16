@@ -32,16 +32,17 @@ Running multiple AI agents across terminals and desktop apps makes it easy to mi
   | **Stuck** | Blue sweat drop | Shivering + amber glow | Pops to top + chime + macOS notification |
   | **Waiting for Reply** | Cyan `?` bubble | Expectant gentle bounce | Gentle `Tink` + notification (auto-idles after 15m) |
   | **Idle** | Floating `zZ` | Sleepy eyes, completely still | Silent |
-  | **Offline** | None | Dimmed, completely still | Silent |
-- **Pet Studio (Custom Accessories & Colors)**:
-  - Toggle any of the 11 agents on/off, pick from **7 pixel accessories** (Terminal Visor `>_`, Crown, Headphones, Sprout, Bow, Shades, None), customize color tints, and choose **Small / Medium / Large** sprite sizes.
+  | **Offline** | None | Solid grayscale (no text bleed), completely still | Silent |
+- **Pet Studio (Custom Accessories, Colors & Backgrounds)**:
+  - Toggle any of the 11 agents on/off, pick from **6 pixel accessories** (Crown, Headphones, Sprout, Bow, Shades, None; CLI pets like `CC>_` and `AGY>_` carry a built-in terminal visor), customize color tints, choose **Small / Medium / Large** sizes, and switch between **3 background styles** (Transparent / Frosted Glass / Dark Pill).
 - **Multi-Session Safe**:
   - Tracks concurrent sessions per agent by `session_id` / `conversationId` and aggregates by priority (`Approval > Stuck > Working > Thinking > Waiting Reply > Idle`), so one finished session never hides another active or approval-blocked session.
-- **Zero-Friction Interaction**:
-  - Drag anywhere to place on your desktop (position persisted).
-  - **Single-click** a pet for a compact detail card (auto-closes after 5s; pauses on hover).
-  - **Double-click** a pet to jump straight to its App or Terminal window.
-  - Menu bar `✦` icon for quick Floating/Desktop layer toggle, Hide Offline, Do Not Disturb, Stuck Threshold, Demo Mode, and Pet Studio.
+- **Zero-Friction, Zero-Shift Interaction**:
+  - Drag (> 5pt threshold) anywhere to place on your desktop (position persisted; never steals clicks).
+  - **Hover** a pet with quota data to preview its 5h / weekly usage progress bar in an independent floating tooltip (works even when unfocused).
+  - **Single-click** a pet for a compact independent detail card (never shifts the pet bar; auto-closes after 5s; pauses on hover).
+  - **Double-click** a pet to jump straight to its App or Terminal window (macOS 15 reliable activation).
+  - Menu bar `✦` icon for quick Floating/Desktop layer toggle, Background Style, Hide Offline, Size, Do Not Disturb, Stuck Threshold, Demo Mode, and Pet Studio.
 
 ---
 
@@ -121,7 +122,13 @@ Quota JSON files are stored at `~/.local/share/agent-pets/quota/<agent>.json` (`
 
 - **100% local**: Zero network calls, zero telemetry, zero cloud sync.
 - **Read-only process monitoring**: Uses native macOS `NSWorkspace` and `libproc` CPU deltas only.
-- **No secrets or full transcripts**: Hook scripts only extract short event types, tool names, and first-line summaries. See [SECURITY.md](SECURITY.md).
+- **No secrets or raw prompts**: Hook scripts only record event types, tool names, and directory names — never raw user prompts or credentials. See [SECURITY.md](SECURITY.md).
+
+---
+
+## Customizing with Your Own AI Agent
+
+Want to add a new AI agent, tweak a 16×16 pixel sprite, or wire up a custom quota/hook provider? Point your favorite AI coding agent (Claude Code, Codex, Antigravity, Cursor, etc.) at **[AGENTS.md](AGENTS.md)** and **[CONTRIBUTING.md](CONTRIBUTING.md)** — it contains the full architecture map, pixel palette codes, JSON schemas, and step-by-step modification recipes.
 
 ---
 

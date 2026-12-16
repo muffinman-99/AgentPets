@@ -1,6 +1,8 @@
 # Contributing to AgentPets
 
-We welcome contributions — especially new AI agent definitions, crisp 16×16 logo pixel sprites, new pixel accessories, and hook integrations!
+We welcome contributions — especially new AI agent definitions, crisp 16×16 logo pixel sprites, new pixel accessories, and hook/quota integrations!
+
+> **Using an AI coding agent to contribute or customize your fork?** Read [AGENTS.md](AGENTS.md) first — it has the full architecture map, JSON schemas, pixel palette legend, and step-by-step modification recipes.
 
 ## Adding a New Agent
 
