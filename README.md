@@ -4,6 +4,10 @@
 
 [English](README.md) | [简体中文](README_ZH.md)
 
+<p align="center">
+  <img src="assets/demo.gif" alt="AgentPets Demo" width="680" />
+</p>
+
 ---
 
 ## Why AgentPets?
