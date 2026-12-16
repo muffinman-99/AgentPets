@@ -27,7 +27,7 @@ def is_our_hook_entry(entry: dict) -> bool:
     return False
 
 
-def update_claude_hooks(remove: bool = False) -> None:
+def update_claude_hooks(remove: bool = False, enable_quota_statusline: bool = False) -> None:
     settings_path = HOME / ".claude" / "settings.json"
     if not settings_path.exists():
         print(f"Skip Claude hooks: {settings_path} not found")
@@ -64,6 +64,21 @@ def update_claude_hooks(remove: bool = False) -> None:
 
     if not hooks and "hooks" in data:
         del data["hooks"]
+
+    # Optional: configure official Claude Code statusLine for 5h/weekly quota sync
+    if remove:
+        sl = data.get("statusLine")
+        if isinstance(sl, dict) and "agent-pets-report" in str(sl.get("command") or ""):
+            del data["statusLine"]
+    elif enable_quota_statusline:
+        if "statusLine" not in data:
+            data["statusLine"] = {
+                "type": "command",
+                "command": f"{REPORTER} --claude-statusline",
+            }
+            print("Enabled official Claude Code statusLine quota sync")
+        else:
+            print("Skip statusLine: user already has a custom statusLine configured")
 
     with open(settings_path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
@@ -146,5 +161,6 @@ def update_antigravity_hooks(remove: bool = False) -> None:
 
 if __name__ == "__main__":
     remove_mode = "--remove" in sys.argv[1:]
-    update_claude_hooks(remove=remove_mode)
+    with_quota = "--with-claude-quota" in sys.argv[1:]
+    update_claude_hooks(remove=remove_mode, enable_quota_statusline=with_quota)
     update_antigravity_hooks(remove=remove_mode)

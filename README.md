@@ -84,14 +84,36 @@ Status files are stored locally as plain JSON in `~/.local/share/agent-pets/stat
 
 ### Optional 5h / Weekly Quota Hover Bar
 
-Feed local 5-hour and weekly usage percentages to display a sleek hover progress bar above any pet (stays 100% local, zero credentials touched):
+AgentPets stays **100% local and never touches credentials or cookies**. You can optionally feed 5-hour and weekly usage percentages to display a sleek hover progress bar above any pet:
+
+#### 1. Claude (App & CLI) — Official Auto-Sync via `statusLine`
+Claude Code natively pipes official `rate_limits` (`five_hour` / `seven_day`) JSON to its `statusLine` command. Enable it with one command (does not overwrite an existing custom `statusLine`):
+
+```bash
+python3 scripts/install-hooks.py --with-claude-quota
+```
+
+Or add to `~/.claude/settings.json` manually:
+```json
+"statusLine": {
+  "type": "command",
+  "command": "~/.local/bin/agent-pets-report --claude-statusline"
+}
+```
+
+#### 2. Any Other Agent (Antigravity, Codex, Gemini CLI, Cursor, Muse, etc.)
+Feed quota data from any local script or external usage tool:
 
 ```bash
 ~/.local/bin/agent-pets-report --quota <agent> <5h_percent> <weekly_percent> [5h_reset] [weekly_reset]
 
-# Example (shared across Claude App & Claude CLI):
+# Examples (note: agy and gemini use separate quota pools):
 ~/.local/bin/agent-pets-report --quota claude 42 68 "2h 15m" "3d"
+~/.local/bin/agent-pets-report --quota agy 25 50 "3h 10m" "4d"
+~/.local/bin/agent-pets-report --quota gemini 15 30 "4h" "5d"
 ```
+
+Quota JSON files are stored at `~/.local/share/agent-pets/quota/<agent>.json` (`claude.json` is shared by `claude_app` & `claude_cli`; `agy.json` is shared by `agy_app` & `agy_cli`; `gemini.json` is separate).
 
 ---
 

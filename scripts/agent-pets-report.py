@@ -252,10 +252,77 @@ def write_quota(agent: str, five_h: str, weekly: str = "", five_h_reset: str = "
             pass
 
 
+def format_reset_delta(resets_at) -> str:
+    if resets_at is None:
+        return ""
+    try:
+        ts = float(resets_at)
+        # Handle milliseconds vs seconds
+        if ts > 1e12:
+            ts /= 1000.0
+        delta = max(0, int(ts - time.time()))
+        if delta < 60:
+            return "<1m"
+        mins = delta // 60
+        if mins < 60:
+            return f"{mins}m"
+        hrs = mins // 60
+        rem_m = mins % 60
+        if hrs < 24:
+            return f"{hrs}h {rem_m}m" if rem_m else f"{hrs}h"
+        days = hrs // 24
+        rem_h = hrs % 24
+        return f"{days}d {rem_h}h" if rem_h else f"{days}d"
+    except Exception:
+        return str(resets_at)[:16]
+
+
+def handle_claude_statusline() -> None:
+    """
+    Official Claude Code statusLine consumer.
+    Reads official JSON from stdin (rate_limits.five_hour / rate_limits.seven_day),
+    writes ~/.local/share/agent-pets/quota/claude.json, and prints a compact status line.
+    """
+    data = read_stdin_json()
+    rate_limits = data.get("rate_limits") or {}
+    five = rate_limits.get("five_hour") or {}
+    seven = rate_limits.get("seven_day") or {}
+
+    five_pct = five.get("used_percentage")
+    seven_pct = seven.get("used_percentage")
+    five_reset = format_reset_delta(five.get("resets_at"))
+    seven_reset = format_reset_delta(seven.get("resets_at"))
+
+    if five_pct is not None or seven_pct is not None:
+        write_quota(
+            "claude",
+            "" if five_pct is None else str(five_pct),
+            "" if seven_pct is None else str(seven_pct),
+            five_reset,
+            seven_reset,
+        )
+
+    parts = []
+    model_name = (data.get("model") or {}).get("display_name") or ""
+    if model_name:
+        parts.append(model_name)
+    if five_pct is not None:
+        parts.append(f"5h {int(round(float(five_pct)))}%")
+    if seven_pct is not None:
+        parts.append(f"7d {int(round(float(seven_pct)))}%")
+    if parts:
+        sys.stdout.write(" · ".join(parts) + "\n")
+        sys.stdout.flush()
+
+
 def main() -> None:
     args = sys.argv[1:]
     if not args:
         sys.exit(0)
+
+    if args[0] == "--claude-statusline":
+        handle_claude_statusline()
+        return
 
     if args[0] == "--quota" and len(args) >= 3:
         agent = args[1]

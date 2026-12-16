@@ -76,14 +76,36 @@ chmod +x build.sh install.sh uninstall.sh
 
 ### 可选 5h / 周额度悬停进度条
 
-支持通过本地接口写入 5 小时与周额度百分比，鼠标悬停在对应小精灵上方时自动浮出迷你进度条（纯本地、零联网、不碰任何凭证）：
+AgentPets 本体始终坚持 **100% 纯本地、零联网、不碰凭证**。你可以按需接入 5 小时与周额度，鼠标悬停在对应小精灵上方时自动浮出迷你进度条：
+
+#### 1. Claude（App & CLI）— 官方 `statusLine` 全自动同步
+Claude Code 官方 `statusLine` 会直接把 `rate_limits`（5h 与 7d 用量）JSON 传给本地命令，一键开启（不会覆盖你已有的自定义 `statusLine`）：
+
+```bash
+python3 scripts/install-hooks.py --with-claude-quota
+```
+
+或手动在 `~/.claude/settings.json` 中添加：
+```json
+"statusLine": {
+  "type": "command",
+  "command": "~/.local/bin/agent-pets-report --claude-statusline"
+}
+```
+
+#### 2. 其他 Agent（Antigravity、Codex、Gemini CLI、Cursor、Muse 等）
+可通过任意本地脚本或外部额度工具写入（Antigravity 与 Gemini CLI 额度池彼此独立）：
 
 ```bash
 ~/.local/bin/agent-pets-report --quota <agent> <5h百分比> <周百分比> [5h重置时间] [周重置时间]
 
-# 示例（写 claude 可同时共享给 Claude App 和 Claude CLI）：
+# 示例：
 ~/.local/bin/agent-pets-report --quota claude 42 68 "2h 15m" "3d"
+~/.local/bin/agent-pets-report --quota agy 25 50 "3h 10m" "4d"
+~/.local/bin/agent-pets-report --quota gemini 15 30 "4h" "5d"
 ```
+
+额度文件保存在 `~/.local/share/agent-pets/quota/<agent>.json`（`claude.json` 由 `Claude` 和 `CC>_` 共用；`agy.json` 由 `AGY` 和 `AGY>_` 共用；`gemini.json` 独立）。
 
 ---
 
