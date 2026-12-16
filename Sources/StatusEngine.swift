@@ -305,7 +305,7 @@ final class StatusEngine: ObservableObject {
             if let app = running.first(where: {
                 ($0.localizedName ?? "").localizedCaseInsensitiveCompare(name) == .orderedSame
             }) {
-                app.activate(options: [.activateAllWindows])
+                bringToFront(app: app)
                 return
             }
         }
@@ -324,7 +324,28 @@ final class StatusEngine: ObservableObject {
             .aider: "/System/Applications/Utilities/Terminal.app"
         ]
         if let path = appPaths[agent], FileManager.default.fileExists(atPath: path) {
-            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: config)
+        }
+    }
+
+    private func bringToFront(app: NSRunningApplication) {
+        if app.isHidden {
+            app.unhide()
+        }
+        // macOS 14/15 reliable foreground activation from LSUIElement apps:
+        // openApplication(at: bundleURL) raises existing windows and switches Spaces cleanly
+        if let bundleURL = app.bundleURL {
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+            NSWorkspace.shared.openApplication(at: bundleURL, configuration: config) { _, _ in
+                DispatchQueue.main.async {
+                    app.activate(options: [.activateAllWindows])
+                }
+            }
+        } else {
+            app.activate(options: [.activateAllWindows])
         }
     }
 

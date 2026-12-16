@@ -1,4 +1,68 @@
+import AppKit
 import SwiftUI
+
+/// Native mouse handler that cleanly separates dragging (>5pt) from single-click and double-click,
+/// avoiding macOS isMovableByWindowBackground swallowing clicks on 1px mouse jitter.
+struct PetClickDragOverlay: NSViewRepresentable {
+    var onSingleClick: () -> Void
+    var onDoubleClick: () -> Void
+
+    func makeNSView(context: Context) -> ClickDragNSView {
+        let v = ClickDragNSView()
+        v.onSingleClick = onSingleClick
+        v.onDoubleClick = onDoubleClick
+        return v
+    }
+
+    func updateNSView(_ nsView: ClickDragNSView, context: Context) {
+        nsView.onSingleClick = onSingleClick
+        nsView.onDoubleClick = onDoubleClick
+    }
+
+    final class ClickDragNSView: NSView {
+        var onSingleClick: (() -> Void)?
+        var onDoubleClick: (() -> Void)?
+        private var mouseDownScreenPoint: NSPoint = .zero
+        private var windowStartOrigin: NSPoint = .zero
+        private var isDragging = false
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            mouseDownScreenPoint = NSEvent.mouseLocation
+            windowStartOrigin = window?.frame.origin ?? .zero
+            isDragging = false
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            let current = NSEvent.mouseLocation
+            let dx = current.x - mouseDownScreenPoint.x
+            let dy = current.y - mouseDownScreenPoint.y
+            if !isDragging && hypot(dx, dy) > 5.0 {
+                isDragging = true
+            }
+            if isDragging, let win = window {
+                win.setFrameOrigin(NSPoint(x: windowStartOrigin.x + dx, y: windowStartOrigin.y + dy))
+            }
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            if isDragging {
+                isDragging = false
+                if let win = window {
+                    UserDefaults.standard.set(win.frame.origin.x, forKey: "AgentPets.posX")
+                    UserDefaults.standard.set(win.frame.origin.y, forKey: "AgentPets.posY")
+                }
+                return
+            }
+            if event.clickCount >= 2 {
+                onDoubleClick?()
+            } else {
+                onSingleClick?()
+            }
+        }
+    }
+}
 
 struct DeskView: View {
     @ObservedObject var engine: StatusEngine
@@ -22,18 +86,23 @@ struct DeskView: View {
                     .onHover { inside in
                         hoveredAgent = inside ? snap.id : (hoveredAgent == snap.id ? nil : hoveredAgent)
                     }
-                    .onTapGesture(count: 2) {
-                        engine.jumpToAgent(snap.id)
-                    }
-                    .onTapGesture(count: 1) {
-                        withAnimation(.spring(response: 0.22, dampingFraction: 0.82)) {
-                            if engine.selectedAgent == snap.id {
+                    .overlay(
+                        PetClickDragOverlay(
+                            onSingleClick: {
+                                withAnimation(.spring(response: 0.22, dampingFraction: 0.82)) {
+                                    if engine.selectedAgent == snap.id {
+                                        engine.selectAgent(nil)
+                                    } else {
+                                        engine.selectAgent(snap.id, autoCloseSeconds: 5.0)
+                                    }
+                                }
+                            },
+                            onDoubleClick: {
                                 engine.selectAgent(nil)
-                            } else {
-                                engine.selectAgent(snap.id, autoCloseSeconds: 5.0)
+                                engine.jumpToAgent(snap.id)
                             }
-                        }
-                    }
+                        )
+                    )
                 }
             }
             .padding(.horizontal, 10)
