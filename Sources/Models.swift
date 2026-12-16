@@ -61,7 +61,6 @@ enum PetSizePreset: String, CaseIterable, Codable {
 
 enum PetAccessory: String, CaseIterable, Identifiable, Codable {
     case none = "none"
-    case visor = "visor"
     case crown = "crown"
     case headphones = "headphones"
     case sprout = "sprout"
@@ -73,7 +72,6 @@ enum PetAccessory: String, CaseIterable, Identifiable, Codable {
     var displayName: String {
         switch self {
         case .none: return "无饰品"
-        case .visor: return "终端护目镜 >_"
         case .crown: return "像素小皇冠"
         case .headphones: return "头戴耳机"
         case .sprout: return "头顶小嫩芽"
@@ -182,12 +180,11 @@ enum AgentID: String, CaseIterable, Identifiable, Codable {
     }
 
     var defaultAccessory: PetAccessory {
-        switch self {
-        case .claudeCli, .agyCli:
-            return .visor
-        default:
-            return .none
-        }
+        .none
+    }
+
+    var hasBuiltInCLIVisor: Bool {
+        self == .claudeCli || self == .agyCli
     }
 
     var hubKey: String {

@@ -11,7 +11,9 @@ struct PixelSpriteView: View {
     var body: some View {
         Canvas { context, size in
             let baseGrid = SpriteLibrary.grid(for: agent, state: state, frame: frame)
-            let grid = SpriteLibrary.applyAccessory(accessory, to: baseGrid, sleepy: state == .idle || state == .offline)
+            let sleepy = (state == .idle || state == .offline)
+            let withVisor = agent.hasBuiltInCLIVisor ? SpriteLibrary.applyBuiltInCLIVisor(to: baseGrid, sleepy: sleepy) : baseGrid
+            let grid = SpriteLibrary.applyAccessory(accessory, to: withVisor, sleepy: sleepy)
             let palette = SpriteLibrary.palette(for: agent, tint: colorTint)
             let rows = grid.count
             let cols = grid.first?.count ?? 16
@@ -231,6 +233,18 @@ enum SpriteLibrary {
         }
     }
 
+    // Built-in CLI terminal visor for Claude CLI & Antigravity CLI
+    static func applyBuiltInCLIVisor(to grid: [String], sleepy: Bool) -> [String] {
+        var chars = grid.map { Array($0) }
+        guard chars.count == 16 else { return grid }
+        for c in 3...12 { chars[7][c] = "V"; chars[8][c] = "V" }
+        if !sleepy {
+            chars[8][4] = "T"; chars[8][5] = "T"
+            chars[8][10] = "T"; chars[8][11] = "T"
+        }
+        return chars.map { String($0) }
+    }
+
     // Overlays a chosen pixel accessory cleanly onto any 16x16 sprite
     static func applyAccessory(_ accessory: PetAccessory, to grid: [String], sleepy: Bool) -> [String] {
         guard accessory != .none else { return grid }
@@ -245,14 +259,6 @@ enum SpriteLibrary {
         switch accessory {
         case .none:
             break
-        case .visor:
-            // Sleek dark + green terminal visor across eye band (rows 7-8)
-            for c in 3...12 { put(7, c, "V") }
-            for c in 3...12 { put(8, c, "V") }
-            if !sleepy {
-                put(8, 4, "T"); put(8, 5, "T")
-                put(8, 10, "T"); put(8, 11, "T")
-            }
         case .shades:
             // Cool pixel sunglasses across rows 7-8
             for c in 2...13 { put(7, c, "V") }

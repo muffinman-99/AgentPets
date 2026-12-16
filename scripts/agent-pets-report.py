@@ -175,8 +175,7 @@ def handle_claude_hook(event_hint: str) -> None:
     elif event == "PermissionRequest":
         write_status(agent_id, "approval", f"请求权限：{tool}" if tool else "等待权限审批！", message or f"项目: {proj}", app_name, session_id)
     elif event == "UserPromptSubmit":
-        prompt = (data.get("prompt") or "").strip().splitlines()[0] if data.get("prompt") else ""
-        write_status(agent_id, "thinking", prompt[:80] or "收到指令，思考中...", f"项目: {proj}" if proj else "", app_name, session_id)
+        write_status(agent_id, "thinking", "收到指令，思考中...", f"项目: {proj}" if proj else "", app_name, session_id)
     elif event == "PreToolUse":
         write_status(agent_id, "working", f"执行工具：{tool}" if tool else "干活中...", f"项目: {proj}" if proj else "", app_name, session_id)
     elif event == "PostToolUse":
@@ -204,16 +203,16 @@ def handle_antigravity_hook(event_hint: str) -> None:
     app_name = (detect_terminal_app() or "Terminal") if is_cli else "Antigravity"
 
     if event == "PreInvocation":
-        write_status(target_agent, "thinking", last_input[:80] or "思考规划中...", f"目录: {proj}" if proj else f"{app_name} 运行中", app_name, session_id)
+        write_status(target_agent, "thinking", "思考规划中...", f"目录: {proj}" if proj else f"{app_name} 运行中", app_name, session_id)
     elif event == "PreToolUse":
         if tool_name == "ask_question":
-            write_status(target_agent, "approval", "向你发起了提问，等待回复！", last_input[:80], app_name, session_id)
+            write_status(target_agent, "approval", "向你发起了提问，等待回复！", f"目录: {proj}" if proj else "", app_name, session_id)
         else:
             write_status(target_agent, "working", f"执行工具：{tool_name}" if tool_name else "干活中...", f"目录: {proj}" if proj else "", app_name, session_id)
     elif event == "PostToolUse":
         write_status(target_agent, "working", f"处理 {tool_name} 结果..." if tool_name else "处理结果中...", f"目录: {proj}" if proj else "", app_name, session_id)
     elif event == "Stop":
-        write_status(target_agent, "waiting_reply", "已回复，正在等你回应～", last_input[:80], app_name, session_id)
+        write_status(target_agent, "waiting_reply", "已回复，正在等你回应～", f"目录: {proj}" if proj else "", app_name, session_id)
     else:
         write_status(target_agent, "working", f"运行中 ({event})", "", app_name, session_id)
 

@@ -222,7 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case .offline: dot = "⚫️"
             }
             let item = NSMenuItem(
-                title: "\(dot) \(snap.id.displayName) · \(snap.state.label) — \(snap.taskSummary)",
+                title: "\(dot) \(snap.id.displayName) · \(snap.state.label)",
                 action: #selector(menuJumpAgent(_:)),
                 keyEquivalent: ""
             )
