@@ -13,7 +13,7 @@
 ## 让你的 AI 帮你安装
 
 ```text
-请阅读 https://github.com/<your-username>/AgentPets/blob/main/SETUP_FOR_AGENTS.md ，帮我安装 AgentPets。请一步一步告诉我在做什么，需要我决定的先问我。
+请阅读 https://github.com/muffinman-99/AgentPets/blob/main/SETUP_FOR_AGENTS.md ，帮我安装 AgentPets。请一步一步告诉我在做什么，需要我决定的先问我。
 ```
 
 任何能在你电脑上运行命令的 AI 助手都可以（Claude Code、Antigravity、Codex 等）。只会聊天的 AI 也行，它会一步步告诉你复制什么。
@@ -61,7 +61,7 @@
 需要 macOS 14+ 与 Xcode Command Line Tools（自带 `swiftc`）。
 
 ```bash
-git clone https://github.com/<your-username>/AgentPets.git
+git clone https://github.com/muffinman-99/AgentPets.git
 cd AgentPets
 chmod +x build.sh install.sh uninstall.sh
 ./build.sh
@@ -73,6 +73,18 @@ chmod +x build.sh install.sh uninstall.sh
 - 干净卸载（移除应用、开机自启与 Hook）：`./uninstall.sh`。
 
 ---
+
+## 快速安装（Windows 10/11）
+
+需要 python.org 的 Python 3.9 以上版本。界面支持 16 种语言。
+
+```powershell
+git clone https://github.com/muffinman-99/AgentPets.git
+cd AgentPets
+python windows\install.py
+```
+
+说明和卸载见 [windows/README.md](windows/README.md)。让 AI 帮你装：让它按 [windows/SETUP_FOR_AGENTS.md](windows/SETUP_FOR_AGENTS.md) 操作。
 
 ## 通用状态上报协议
 

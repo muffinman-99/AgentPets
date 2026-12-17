@@ -13,7 +13,7 @@
 ## Let your AI install it
 
 ```text
-Read https://github.com/<your-username>/AgentPets/blob/main/SETUP_FOR_AGENTS.md and install AgentPets for me. Tell me what you are doing at each step and ask me before deciding anything.
+Read https://github.com/muffinman-99/AgentPets/blob/main/SETUP_FOR_AGENTS.md and install AgentPets for me. Tell me what you are doing at each step and ask me before deciding anything.
 ```
 
 Any AI agent that can run commands on your Mac will do. A chat-only AI works too: it will tell you what to paste, one step at a time.
@@ -61,7 +61,7 @@ Running multiple AI agents across terminals and desktop apps makes it easy to mi
 Requires macOS 14+ and Apple Command Line Tools (`swiftc`).
 
 ```bash
-git clone https://github.com/<your-username>/AgentPets.git
+git clone https://github.com/muffinman-99/AgentPets.git
 cd AgentPets
 chmod +x build.sh install.sh uninstall.sh
 ./build.sh
@@ -73,6 +73,18 @@ chmod +x build.sh install.sh uninstall.sh
 - Want to cleanly remove everything (including LaunchAgent and hooks)? Run `./uninstall.sh`.
 
 ---
+
+## Quick Install (Windows 10/11)
+
+Needs Python 3.9+ from python.org. 16 interface languages.
+
+```powershell
+git clone https://github.com/muffinman-99/AgentPets.git
+cd AgentPets
+python windows\install.py
+```
+
+Details and uninstall: [windows/README.md](windows/README.md). AI agents: follow [windows/SETUP_FOR_AGENTS.md](windows/SETUP_FOR_AGENTS.md).
 
 ## Custom Agent Reporting Protocol
 
