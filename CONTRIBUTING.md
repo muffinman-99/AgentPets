@@ -23,4 +23,4 @@ We welcome contributions — especially new AI agent definitions, crisp 16×16 l
 ./install.sh
 ```
 
-Then open the menu bar `✦` → **演示模式（预览全部状态动画）** or **精灵与饰品工坊...** to preview your changes live!
+Then open the menu bar `✦` → **Demo** (演示模式) or **Customize…** (装扮…) to preview your changes live!

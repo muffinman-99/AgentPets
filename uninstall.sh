@@ -13,6 +13,11 @@ rm -rf "$HOME/Applications/AgentPets.app"
 rm -f "$HOME/Library/LaunchAgents/com.agentpets.app.plist"
 rm -f "$HOME/.local/bin/agent-pets-report"
 
+echo "Removing saved status, usage numbers and preferences..."
+rm -rf "$HOME/.local/share/agent-pets"
+rm -f "$HOME/Library/Logs/agent-pets.log"
+defaults delete com.agentpets.app 2>/dev/null || true
+
 echo "Removing AgentPets hooks..."
 python3 "$PROJECT_DIR/scripts/install-hooks.py" --remove || true
 

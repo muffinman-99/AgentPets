@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var quotaPanel: FloatingDeskPanel!
     private var hostingView: NSHostingView<DeskView>!
     private var studioWindow: NSWindow?
+    private var onboardingWindow: NSWindow?
     private var statusItem: NSStatusItem!
     private let engine = StatusEngine()
     private var cancellables = Set<AnyCancellable>()
@@ -26,6 +27,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         setupPopupPanels()
         setupStatusBar()
         bindEngine()
+
+        if !UserDefaults.standard.bool(forKey: "AgentPets.onboarded") {
+            UserDefaults.standard.set(true, forKey: "AgentPets.onboarded")
+            openOnboarding()
+        }
     }
 
     private func preferredWidth() -> CGFloat {
@@ -91,7 +97,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         quotaPanel.level = .statusBar
         quotaPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         quotaPanel.hidesOnDeactivate = false
-        quotaPanel.contentView = NSHostingView(rootView: QuotaTooltipHostView(engine: engine))
     }
 
     private func bindEngine() {
@@ -105,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         engine.$hoveredAgent
             .receive(on: RunLoop.main)
             .sink { [weak self] hovered in
+                if hovered != nil { self?.engine.refreshQuota(minimumAge: 120) }
                 self?.updateQuotaTooltip(for: hovered)
             }
             .store(in: &cancellables)
@@ -134,6 +140,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         engine.onSnapshotsUpdated = { [weak self] snapshots in
             self?.updateStatusBarIcon(snapshots: snapshots)
+            if let self, let hovered = self.engine.hoveredAgent, self.quotaPanel?.isVisible == true {
+                DispatchQueue.main.async { self.updateQuotaTooltip(for: hovered) }
+            }
             if self?.engine.hideOfflineAgents == true {
                 self?.resizeMainPanelOnly()
             }
@@ -183,22 +192,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         quotaPanel.orderOut(nil)
-        let hasQuota = engine.snapshots.first(where: { $0.id == selected })?.quota?.hasAnyValue ?? false
-        positionPopup(detailPanel, size: NSSize(width: 294, height: hasQuota ? 204 : 168))
-        detailPanel.orderFrontRegardless()
+        // Let the view lay out with the new selection before measuring it
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.engine.selectedAgent == selected,
+                  let content = self.detailPanel.contentView else { return }
+            content.layoutSubtreeIfNeeded()
+            self.positionPopup(self.detailPanel, size: NSSize(width: 294, height: max(120, content.fittingSize.height)))
+            self.detailPanel.orderFrontRegardless()
+        }
     }
 
     private func updateQuotaTooltip(for hovered: AgentID?) {
         guard isVisible,
               engine.selectedAgent == nil,
               let hovered,
-              let snap = engine.snapshots.first(where: { $0.id == hovered }),
-              let quota = snap.quota,
-              quota.hasAnyValue else {
+              let snap = engine.snapshots.first(where: { $0.id == hovered }) else {
             quotaPanel.orderOut(nil)
             return
         }
-        positionPopup(quotaPanel, size: NSSize(width: 210, height: 86))
+        let content = NSHostingView(rootView: HoverCard(snapshot: snap, enabledProviders: engine.quotaProviders))
+        quotaPanel.contentView = content
+        positionPopup(quotaPanel, size: content.fittingSize)
         quotaPanel.orderFrontRegardless()
     }
 
@@ -284,7 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func rebuildMenu() {
         let menu = NSMenu()
 
-        let header = NSMenuItem(title: "✦ AgentPets · 实时状态", action: nil, keyEquivalent: "")
+        let header = NSMenuItem(title: "AgentPets", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
 
@@ -312,7 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(.separator())
 
         let studioItem = NSMenuItem(
-            title: "精灵与饰品工坊...",
+            title: L("装扮…", "Customize…"),
             action: #selector(openPetStudio),
             keyEquivalent: ","
         )
@@ -323,7 +337,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let sizeMenu = NSMenu()
         for preset in PetSizePreset.allCases {
             let opt = NSMenuItem(
-                title: preset.rawValue,
+                title: preset.displayName,
                 action: #selector(setSizePreset(_:)),
                 keyEquivalent: ""
             )
@@ -332,7 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             opt.target = self
             sizeMenu.addItem(opt)
         }
-        let sizeRoot = NSMenuItem(title: "小精灵尺寸（当前：\(engine.sizePreset.rawValue)）", action: nil, keyEquivalent: "")
+        let sizeRoot = NSMenuItem(title: L("尺寸", "Size"), action: nil, keyEquivalent: "")
         sizeRoot.submenu = sizeMenu
         menu.addItem(sizeRoot)
 
@@ -340,7 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let bgMenu = NSMenu()
         for style in DeskBackgroundStyle.allCases {
             let opt = NSMenuItem(
-                title: style.rawValue,
+                title: style.displayName,
                 action: #selector(setBackgroundStyle(_:)),
                 keyEquivalent: ""
             )
@@ -349,12 +363,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             opt.target = self
             bgMenu.addItem(opt)
         }
-        let bgRoot = NSMenuItem(title: "背景样式（当前：\(engine.backgroundStyle.rawValue)）", action: nil, keyEquivalent: "")
+        let bgRoot = NSMenuItem(title: L("背景", "Background"), action: nil, keyEquivalent: "")
         bgRoot.submenu = bgMenu
         menu.addItem(bgRoot)
 
+        let quotaSetup = NSMenuItem(title: L("设置引导…", "Setup…"), action: #selector(openOnboarding), keyEquivalent: "")
+        quotaSetup.target = self
+        menu.addItem(quotaSetup)
+
+        if !engine.quotaProviders.isEmpty {
+            let refreshItem = NSMenuItem(title: L("刷新额度", "Refresh usage"), action: #selector(refreshQuotaNow), keyEquivalent: "r")
+            refreshItem.target = self
+            menu.addItem(refreshItem)
+        }
+
+        let hubDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("AI_Hub")
+        if FileManager.default.fileExists(atPath: hubDir.path) {
+            let hubItem = NSMenuItem(title: "AI_Hub", action: #selector(toggleAIHub), keyEquivalent: "")
+            hubItem.state = engine.aiHubEnabled ? .on : .off
+            hubItem.target = self
+            menu.addItem(hubItem)
+        }
+
         let toggleItem = NSMenuItem(
-            title: isVisible ? "隐藏桌面小精灵" : "显示桌面小精灵",
+            title: isVisible ? L("隐藏", "Hide") : L("显示", "Show"),
             action: #selector(toggleVisibility),
             keyEquivalent: "h"
         )
@@ -362,32 +394,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(toggleItem)
 
         let hideOffItem = NSMenuItem(
-            title: engine.hideOfflineAgents ? "✓ 仅显示活跃/运行中的小精灵" : "仅显示活跃/运行中的小精灵（更紧凑）",
+            title: L("只看运行中", "Running only"),
             action: #selector(toggleHideOffline),
             keyEquivalent: ""
         )
+        hideOffItem.state = engine.hideOfflineAgents ? .on : .off
         hideOffItem.target = self
         menu.addItem(hideOffItem)
 
-        let levelTitle = engine.windowMode == .floating
-            ? "切换为「贴在桌面底层」"
-            : "切换为「悬浮置顶」"
-        let levelItem = NSMenuItem(title: levelTitle, action: #selector(toggleWindowMode), keyEquivalent: "t")
+        let levelItem = NSMenuItem(title: L("置顶", "On top"), action: #selector(toggleWindowMode), keyEquivalent: "t")
+        levelItem.state = engine.windowMode == .floating ? .on : .off
         levelItem.target = self
         menu.addItem(levelItem)
 
         let muteItem = NSMenuItem(
-            title: engine.isMuted ? "取消静音 / 关闭勿扰" : "静音 / 勿扰模式",
+            title: L("勿扰", "Mute"),
             action: #selector(toggleMute),
             keyEquivalent: "m"
         )
+        muteItem.state = engine.isMuted ? .on : .off
         muteItem.target = self
         menu.addItem(muteItem)
 
         let stuckMenu = NSMenu()
         for mins in [2, 3, 5, 10] {
             let opt = NSMenuItem(
-                title: "\(mins) 分钟\(mins == 3 ? " (默认)" : "")",
+                title: L("\(mins) 分钟", "\(mins) min"),
                 action: #selector(setStuckMinutes(_:)),
                 keyEquivalent: ""
             )
@@ -396,22 +428,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             opt.target = self
             stuckMenu.addItem(opt)
         }
-        let stuckRoot = NSMenuItem(title: "卡住判定阈值（当前 \(engine.stuckThresholdMinutes) 分钟）", action: nil, keyEquivalent: "")
+        let stuckRoot = NSMenuItem(title: L("卡住判定", "Stuck after"), action: nil, keyEquivalent: "")
         stuckRoot.submenu = stuckMenu
         menu.addItem(stuckRoot)
 
         menu.addItem(.separator())
 
         let demoItem = NSMenuItem(
-            title: engine.isDemoMode ? "✓ 退出演示模式（恢复真实监控）" : "演示模式（预览全部状态动画）",
+            title: L("演示模式", "Demo"),
             action: #selector(toggleDemoMode),
             keyEquivalent: "d"
         )
+        demoItem.state = engine.isDemoMode ? .on : .off
         demoItem.target = self
         menu.addItem(demoItem)
 
         let testAlertItem = NSMenuItem(
-            title: "测试一次「需审批」强提醒",
+            title: L("测试提醒", "Test alert"),
             action: #selector(testApprovalAlert),
             keyEquivalent: ""
         )
@@ -420,7 +453,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "退出 AgentPets", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: L("退出", "Quit"), action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -436,7 +469,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let view = PetStudioView(engine: engine)
         let hosting = NSHostingController(rootView: view)
         let win = NSWindow(contentViewController: hosting)
-        win.title = "AgentPets · 精灵与饰品工坊"
+        win.title = L("AgentPets · 精灵与饰品工坊", "AgentPets · Pet workshop")
         win.styleMask = [.titled, .closable]
         win.isReleasedWhenClosed = false
         win.center()
@@ -475,6 +508,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             detailPanel.orderOut(nil)
             quotaPanel.orderOut(nil)
         }
+        rebuildMenu()
+    }
+
+    @objc private func refreshQuotaNow() {
+        engine.refreshQuota()
+    }
+
+    @objc private func openOnboarding() {
+        if onboardingWindow == nil {
+            let view = OnboardingView(
+                engine: engine,
+                onOpenStudio: { [weak self] in self?.openPetStudio() },
+                onDone: { [weak self] in self?.onboardingWindow?.close() }
+            )
+            let hosting = NSHostingController(rootView: view)
+            hosting.sizingOptions = .preferredContentSize
+            let win = NSWindow(contentViewController: hosting)
+            win.title = L("AgentPets · 使用引导", "AgentPets · Setup")
+            win.styleMask = [.titled, .closable]
+            win.isReleasedWhenClosed = false
+            win.center()
+            onboardingWindow = win
+        }
+        onboardingWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func toggleAIHub() {
+        engine.aiHubEnabled.toggle()
         rebuildMenu()
     }
 

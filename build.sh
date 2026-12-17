@@ -17,6 +17,7 @@ MACOS_DIR="$CONTENTS_DIR/MacOS"
 mkdir -p "$MACOS_DIR"
 
 SOURCES=(
+  "$PROJECT_DIR/Sources/L10n.swift"
   "$PROJECT_DIR/Sources/Models.swift"
   "$PROJECT_DIR/Sources/ProcessMonitor.swift"
   "$PROJECT_DIR/Sources/AIHubReader.swift"
@@ -24,6 +25,7 @@ SOURCES=(
   "$PROJECT_DIR/Sources/StatusEngine.swift"
   "$PROJECT_DIR/Sources/DeskView.swift"
   "$PROJECT_DIR/Sources/PetStudioView.swift"
+  "$PROJECT_DIR/Sources/OnboardingView.swift"
   "$PROJECT_DIR/Sources/AgentPetsApp.swift"
 )
 
@@ -43,6 +45,10 @@ else
     -framework AppKit -framework SwiftUI -framework Combine \
     "${SOURCES[@]}" -o "$MACOS_DIR/AgentPets"
 fi
+
+mkdir -p "$CONTENTS_DIR/Resources"
+cp "$PROJECT_DIR/scripts/agent-pets-report.py" "$CONTENTS_DIR/Resources/agent-pets-report.py"
+cp "$PROJECT_DIR/SETUP_FOR_AGENTS.md" "$CONTENTS_DIR/Resources/SETUP_FOR_AGENTS.md"
 
 cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>

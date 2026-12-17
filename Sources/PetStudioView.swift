@@ -8,20 +8,21 @@ struct PetStudioView: View {
             // Header
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("✦ AgentPets 精灵与饰品工坊")
+                    Text(L("✦ AgentPets 精灵与饰品工坊", "✦ AgentPets pet workshop"))
                         .font(.system(size: 15, weight: .bold))
-                    Text("勾选想在桌面显示的 Agent，并为每只小精灵搭配饰品和配色")
+                    Text(L("勾选想在桌面显示的 Agent，并为每只小精灵搭配饰品和配色", "Pick which agents to show, then give each pet an accessory and colour"))
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
                 }
                 Spacer()
-                Picker("尺寸", selection: $engine.sizePreset) {
+                Picker(L("尺寸", "Size"), selection: $engine.sizePreset) {
                     ForEach(PetSizePreset.allCases, id: \.self) { size in
-                        Text(size.rawValue).tag(size)
+                        Text(size.displayName).tag(size)
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 132)
+                .labelsHidden()
+                .frame(width: isChinese ? 132 : 190)
             }
 
             Divider()
@@ -61,7 +62,7 @@ struct PetStudioView: View {
                             }
                             .frame(width: 128, alignment: .leading)
 
-                            Picker("饰品", selection: Binding(
+                            Picker(L("饰品", "Accessory"), selection: Binding(
                                 get: { custom.accessory },
                                 set: { val in engine.updateCustomization(for: agent) { $0.accessory = val } }
                             )) {
@@ -72,7 +73,7 @@ struct PetStudioView: View {
                             .labelsHidden()
                             .frame(width: 126)
 
-                            Picker("配色", selection: Binding(
+                            Picker(L("配色", "Colour"), selection: Binding(
                                 get: { custom.colorTint },
                                 set: { val in engine.updateCustomization(for: agent) { $0.colorTint = val } }
                             )) {
@@ -97,10 +98,10 @@ struct PetStudioView: View {
             Divider()
 
             HStack {
-                Button("重新自动检测本机 Agent") {
+                Button(L("重新自动检测本机 Agent", "Detect agents again")) {
                     engine.redetectInstalledAgents()
                 }
-                Button("恢复默认饰品与配色") {
+                Button(L("恢复默认饰品与配色", "Reset looks")) {
                     engine.resetAccessories()
                 }
                 Spacer()

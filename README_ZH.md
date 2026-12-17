@@ -10,6 +10,16 @@
 
 ---
 
+## 让你的 AI 帮你安装
+
+```text
+请阅读 https://github.com/<your-username>/AgentPets/blob/main/SETUP_FOR_AGENTS.md ，帮我安装 AgentPets。请一步一步告诉我在做什么，需要我决定的先问我。
+```
+
+任何能在你电脑上运行命令的 AI 助手都可以（Claude Code、Antigravity、Codex 等）。只会聊天的 AI 也行，它会一步步告诉你复制什么。
+
+---
+
 ## 为什么做 AgentPets？
 
 同时在终端和桌面端开多个 AI Agent 时，最头疼的就是不知道谁卡在权限弹窗、谁干完活在等你回复、谁长时间没动静疑似卡住。
@@ -30,7 +40,7 @@
   | **思考中** | 白色 `...` 气泡 | 轻柔起伏 | 静默 |
   | **求审批!** | 闪烁红 `!` 气泡 | 剧烈跳动 + 红光晕 | 自动拉到最顶层 + 提示音 + 系统通知 |
   | **卡住了** | 蓝色大汗滴 | 微微发抖 + 黄光晕 | 自动拉到最顶层 + 提示音 + 系统通知 |
-  | **等你回复** | 青色 `?` 气泡 | 睁眼轻跳 | 轻提示音 `Tink` + 通知（15 分钟后转空闲） |
+  | **等你回复** | 青色 `?` 气泡 | 睁眼轻跳 | 轻提示音 `Tink` + 通知（你切到对应 App 看过后收起，最长 15 分钟） |
   | **摸鱼中** | 漂浮 `zZ` | 闭眼完全静止 | 静默 |
   | **休眠中** | 无 | 实心灰度（不透底下文字），完全静止 | 静默 |
 - **精灵与饰品工坊（Pet Studio）**：
@@ -39,10 +49,10 @@
   - 按 `session_id` / `conversationId` 分别记录会话并按优先级合并（`求审批 > 卡住 > 干活 > 思考 > 等你回复 > 空闲`），一个会话结束不会盖掉另一个正在干活或等审批的会话。
 - **零位移顺手交互**：
   - 拖动（> 5pt 阈值防误触）自由摆放在桌面任意位置并自动记住坐标。
-  - **鼠标悬停**：有额度数据时在正上方浮出迷你 5h / 周额度进度条（非激活窗口也生效）。
+  - **鼠标悬停**：在正上方浮出状态卡片，包含当前任务和 5h / 周额度进度条（非激活窗口也生效）。
   - **单击**：弹出独立详情小窗（主精灵条 0 位移，5 秒无操作自动收起，悬停暂停倒计时，内嵌额度条）。
   - **双击**：直接把已打开的对应 App 或终端窗口拉到最前。
-  - 顶部菜单栏 `✦` 快捷控制：背景样式、小精灵尺寸、置顶/贴桌面底层、仅显示活跃精灵、静音勿扰、卡住阈值、演示模式、打开精灵工坊。
+  - 顶部菜单栏 `✦`：装扮、尺寸、背景、置顶、只看运行中、勿扰、卡住判定、演示模式。界面跟随系统语言（中文 / 英文）。
 
 ---
 
@@ -75,44 +85,29 @@ chmod +x build.sh install.sh uninstall.sh
 - **`agent_id`**：`claude_app`, `claude_cli`, `codex`, `agy_app`, `agy_cli`, `gemini`, `muse`, `cursor`, `windsurf`, `opencode`, `aider`
 - **`state`**：`working`, `thinking`, `approval`, `stuck`, `waiting_reply`, `idle`
 
-### 可选 5h / 周额度悬停进度条
+### 额度显示（5h / 周）
 
-AgentPets 本体始终坚持 **100% 纯本地、零联网、不碰凭证**。你可以按需接入 5 小时与周额度，鼠标悬停在对应小精灵上方时自动浮出迷你进度条：
+鼠标悬停在小精灵上即可看到已用比例和重置倒计时。**默认关闭**：首次启动的引导窗口（之后在菜单栏「设置引导…」）里按来源逐个开启。开启后启动时、每 5 分钟、以及悬停时（数据超过 2 分钟）更新。
 
-#### 1. Claude（App & CLI）— 官方 `statusLine` 全自动同步
-Claude Code 官方 `statusLine` 会直接把 `rate_limits`（5h 与 7d 用量）JSON 传给本地命令，一键开启（不会覆盖你已有的自定义 `statusLine`）：
+| Agent | 数据来源 |
+|---|---|
+| Claude App / CLI | `claude -p "/usage"`（需安装并登录 Claude Code CLI） |
+| Antigravity App / CLI | `agy -p "/usage"`，分 Gemini 与 Claude/GPT 两组（需安装并登录 `agy`） |
+| Codex | 本地会话日志 `~/.codex/sessions` 里的 `rate_limits` 字段（用过一次才有，过期不显示） |
+| Muse | 没有查询接口；让 Muse 自己把数字写进 `~/.local/share/agent-pets/quota/muse.json`（格式见 AGENTS.md），卡片显示更新时间 |
+| 其他 | 暂无自动来源，可手动写入 |
 
-```bash
-python3 scripts/install-hooks.py --with-claude-quota
-```
-
-或手动在 `~/.claude/settings.json` 中添加：
-```json
-"statusLine": {
-  "type": "command",
-  "command": "~/.local/bin/agent-pets-report --claude-statusline"
-}
-```
-
-#### 2. 其他 Agent（Antigravity、Codex、Gemini CLI、Cursor、Muse 等）
-可通过任意本地脚本或外部额度工具写入（Antigravity 与 Gemini CLI 额度池彼此独立）：
+手动写入（任意 Agent）：
 
 ```bash
 ~/.local/bin/agent-pets-report --quota <agent> <5h百分比> <周百分比> [5h重置时间] [周重置时间]
-
-# 示例：
-~/.local/bin/agent-pets-report --quota claude 42 68 "2h 15m" "3d"
-~/.local/bin/agent-pets-report --quota agy 25 50 "3h 10m" "4d"
-~/.local/bin/agent-pets-report --quota gemini 15 30 "4h" "5d"
 ```
-
-额度文件保存在 `~/.local/share/agent-pets/quota/<agent>.json`（`claude.json` 由 `Claude` 和 `CC>_` 共用；`agy.json` 由 `AGY` 和 `AGY>_` 共用；`gemini.json` 独立）。
 
 ---
 
 ## 隐私与安全
 
-- **100% 纯本地运行**：零联网请求、零埋点、零云端同步。
+- **无埋点、无云同步**：AgentPets 自己不发任何网络请求。额度查询默认关闭；你开启后，它才会运行官方的 `claude` / `agy` 命令（由这些 CLI 联网查询你自己的额度）或读取 Codex 本地日志。
 - **不接触密钥与用户原话**：Hook 仅记录事件名、工具名和目录名，不保存聊天原话与任何凭证。详见 [SECURITY.md](SECURITY.md)。
 
 ---

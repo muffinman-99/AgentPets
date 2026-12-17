@@ -6,6 +6,14 @@ enum PetSizePreset: String, CaseIterable, Codable {
     case medium = "中"
     case large = "大"
 
+    var displayName: String {
+        switch self {
+        case .small: return L("小", "Small")
+        case .medium: return L("中", "Medium")
+        case .large: return L("大", "Large")
+        }
+    }
+
     var pixelSize: CGFloat {
         switch self {
         case .small: return 2.0
@@ -71,12 +79,12 @@ enum PetAccessory: String, CaseIterable, Identifiable, Codable {
 
     var displayName: String {
         switch self {
-        case .none: return "无饰品"
-        case .crown: return "像素小皇冠"
-        case .headphones: return "头戴耳机"
-        case .sprout: return "头顶小嫩芽"
-        case .bow: return "可爱蝴蝶结"
-        case .shades: return "酷酷墨镜"
+        case .none: return L("无饰品", "None")
+        case .crown: return L("像素小皇冠", "Crown")
+        case .headphones: return L("头戴耳机", "Headphones")
+        case .sprout: return L("头顶小嫩芽", "Sprout")
+        case .bow: return L("可爱蝴蝶结", "Bow")
+        case .shades: return L("酷酷墨镜", "Shades")
         }
     }
 }
@@ -94,13 +102,13 @@ enum PetColorTint: String, CaseIterable, Identifiable, Codable {
 
     var displayName: String {
         switch self {
-        case .original: return "默认原色"
-        case .coral: return "珊瑚橘"
-        case .mint: return "薄荷绿"
-        case .sky: return "晴空蓝"
-        case .violet: return "星夜紫"
-        case .gold: return "柠檬金"
-        case .sakura: return "樱花粉"
+        case .original: return L("默认原色", "Original")
+        case .coral: return L("珊瑚橘", "Coral")
+        case .mint: return L("薄荷绿", "Mint")
+        case .sky: return L("晴空蓝", "Sky")
+        case .violet: return L("星夜紫", "Violet")
+        case .gold: return L("柠檬金", "Gold")
+        case .sakura: return L("樱花粉", "Sakura")
         }
     }
 
@@ -240,13 +248,13 @@ enum AgentWorkState: String, Codable, Equatable {
 
     var label: String {
         switch self {
-        case .working: return "干活中"
-        case .thinking: return "思考中"
-        case .approval: return "求审批!"
-        case .stuck: return "卡住了"
-        case .waitingReply: return "等你回复"
-        case .idle: return "摸鱼中"
-        case .offline: return "休眠中"
+        case .working: return L("干活中", "Working")
+        case .thinking: return L("思考中", "Thinking")
+        case .approval: return L("求审批!", "Approve!")
+        case .stuck: return L("卡住了", "Stuck")
+        case .waitingReply: return L("等你回复", "Your turn")
+        case .idle: return L("摸鱼中", "Idle")
+        case .offline: return L("休眠中", "Asleep")
         }
     }
 
@@ -274,6 +282,8 @@ struct HookSessionEntry: Codable {
     var appName: String?
     var pid: Int32?
     var updatedAt: TimeInterval
+    /// Antigravity only: a run_command was announced and has not reported back yet
+    var pendingCommand: Bool?
 }
 
 struct HookStatusPayload: Codable {
@@ -296,15 +306,69 @@ struct AIHubAgentInfo {
     var latestLogLine: String?
 }
 
+struct QuotaWindow: Codable, Equatable {
+    var group: String?
+    var label: String
+    /// Used percentage, 0–100.
+    var percent: Double
+    var resetsAt: TimeInterval?
+    var resetText: String?
+
+    /// Quota files store Chinese period labels; translate them for display.
+    var displayLabel: String {
+        isChinese ? label : label.replacingOccurrences(of: "周", with: "Week").replacingOccurrences(of: "月", with: "Month")
+    }
+
+    var resetDisplay: String {
+        guard let resetsAt else { return resetText ?? "" }
+        let mins = Int(resetsAt - Date().timeIntervalSince1970) / 60
+        if mins <= 0 { return L("已重置", "reset") }
+        if mins < 60 { return "\(mins)m" }
+        if mins < 1440 { return "\(mins / 60)h \(mins % 60)m" }
+        return "\(mins / 1440)d \(mins % 1440 / 60)h"
+    }
+}
+
 struct QuotaInfo: Codable, Equatable {
+    var windows: [QuotaWindow]?
+    var note: String?
+    var updatedAt: TimeInterval?
+    // Fields written by the manual `--quota` command
     var fiveHourPercent: Double?
     var fiveHourReset: String?
     var weeklyPercent: Double?
     var weeklyReset: String?
-    var updatedAt: TimeInterval?
 
-    var hasAnyValue: Bool {
-        fiveHourPercent != nil || weeklyPercent != nil
+    var rows: [QuotaWindow] {
+        // A window that has already reset says nothing about current usage
+        if let windows { return windows.filter { ($0.resetsAt ?? .infinity) > Date().timeIntervalSince1970 } }
+        var out: [QuotaWindow] = []
+        if let p = fiveHourPercent { out.append(QuotaWindow(label: "5h", percent: p, resetText: fiveHourReset)) }
+        if let p = weeklyPercent { out.append(QuotaWindow(label: "周", percent: p, resetText: weeklyReset)) }
+        return out
+    }
+
+    var ageDisplay: String {
+        guard let updatedAt else { return "" }
+        let date = Date(timeIntervalSince1970: updatedAt)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: isChinese ? "zh_CN" : "en_US")
+        formatter.dateFormat = Calendar.current.isDateInToday(date) ? "HH:mm" : L("M月d日 HH:mm", "MMM d HH:mm")
+        return L("更新于 \(formatter.string(from: date))（\(relativeAge(since: updatedAt))）", "Updated \(formatter.string(from: date)) (\(relativeAge(since: updatedAt)))")
+    }
+
+    /// Older than a day: pushed or manual numbers that nobody has refreshed lately.
+    var isStale: Bool {
+        guard let updatedAt else { return false }
+        return Date().timeIntervalSince1970 - updatedAt > 86400
+    }
+
+    private func relativeAge(since updatedAt: TimeInterval) -> String {
+        let mins = Int(Date().timeIntervalSince1970 - updatedAt) / 60
+        if mins < 1 { return L("刚刚", "just now") }
+        if mins < 60 { return L("\(mins) 分钟前", "\(mins) min ago") }
+        if mins < 1440 { return L("\(mins / 60) 小时前", "\(mins / 60) h ago") }
+        return L("\(mins / 1440) 天前", "\(mins / 1440) d ago")
     }
 }
 
@@ -341,6 +405,14 @@ enum DeskBackgroundStyle: String, CaseIterable {
     case transparent = "无背景（透明悬浮）"
     case frosted = "毛玻璃半透明底"
     case darkCard = "深色胶囊底"
+
+    var displayName: String {
+        switch self {
+        case .transparent: return L("透明", "Clear")
+        case .frosted: return L("毛玻璃", "Frosted")
+        case .darkCard: return L("深色", "Dark")
+        }
+    }
 }
 
 extension Color {

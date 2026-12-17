@@ -30,8 +30,11 @@ def is_our_hook_entry(entry: dict) -> bool:
 def update_claude_hooks(remove: bool = False, enable_quota_statusline: bool = False) -> None:
     settings_path = HOME / ".claude" / "settings.json"
     if not settings_path.exists():
-        print(f"Skip Claude hooks: {settings_path} not found")
-        return
+        if remove or not settings_path.parent.is_dir():
+            print(f"Skip Claude hooks: {settings_path} not found")
+            return
+        # Fresh Claude Code installs may have no settings file yet
+        settings_path.write_text("{}\n", encoding="utf-8")
 
     backup_path = HOME / ".claude" / "settings.json.bak.agent-pets"
     if not backup_path.exists() and not remove:

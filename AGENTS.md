@@ -4,6 +4,8 @@ This file is written for AI coding agents (Claude Code, Codex, Antigravity, Gemi
 
 ---
 
+> Installing AgentPets **for a user**? Read [SETUP_FOR_AGENTS.md](SETUP_FOR_AGENTS.md) instead; this file is for changing the code.
+
 ## 1. Architecture Overview
 
 AgentPets is a zero-dependency native macOS (14+) SwiftUI + AppKit menu-bar & floating-panel app (`LSUIElement = true`) compiled directly via `swiftc` (no Xcode project or SPM packages required).
@@ -11,12 +13,14 @@ AgentPets is a zero-dependency native macOS (14+) SwiftUI + AppKit menu-bar & fl
 ```text
 AgentPets/
 ├── Sources/
+│   ├── L10n.swift            # L("中文", "English"): wrap every user-visible string; reporter uses T() the same way
 │   ├── Models.swift          # AgentID (11 agents), AgentWorkState (7 states), PetAccessory (6), PetColorTint (7), PetSizePreset (S/M/L), DeskBackgroundStyle (3), QuotaInfo, HookStatusPayload
 │   ├── PixelArt.swift        # 16×16 ASCII pixel sprites (SpriteLibrary), built-in CLI visor, accessory overlays, 8-bit status bubbles, solid grayscale offline filter
 │   ├── ProcessMonitor.swift  # First-launch auto-detection (detectInstalledAgents) + live NSWorkspace & libproc CPU delta polling
 │   ├── AIHubReader.swift     # Optional ~/AI_Hub/tasks/claimed & log reader (silently no-ops if ~/AI_Hub does not exist)
 │   ├── StatusEngine.swift    # @MainActor state aggregator: merges Hooks + Processes + Quotas + AI_Hub, stuck timer, alerts, sounds, notifications, macOS 15 window activation
-│   ├── DeskView.swift        # Main pet bar (DeskView), PetClickDragOverlay (5pt drag threshold + NSTrackingArea(.activeAlways)), DetailPopupHostView, QuotaTooltipHostView
+│   ├── DeskView.swift        # Main pet bar (DeskView), PetClickDragOverlay (5pt drag threshold + NSTrackingArea(.activeAlways)), DetailPopupHostView, HoverCard, QuotaRows
+│   ├── OnboardingView.swift  # First-launch guide + per-provider quota opt-in (QuotaProvider)
 │   ├── PetStudioView.swift   # Lightweight SwiftUI window for toggling agents, accessories, color tints, and size presets
 │   └── AgentPetsApp.swift    # NSApplicationDelegate: 3 independent NSPanels (main pet bar never resizes on click/hover, detailPanel, quotaPanel) + NSStatusItem menu bar
 ├── scripts/
@@ -32,7 +36,7 @@ AgentPets/
 
 ---
 
-## 2. Local File Protocols (No Network, No Credentials)
+## 2. Local File Protocols
 
 ### Status Files (`~/.local/share/agent-pets/status/<agent_id>.json`)
 Written atomically by `~/.local/bin/agent-pets-report`. Multi-session safe: concurrent sessions are stored under `sessions[session_id]` (pruned after 30 min) and aggregated by priority (`approval > stuck > working > thinking > waiting_reply > idle`):
@@ -55,17 +59,21 @@ Written atomically by `~/.local/bin/agent-pets-report`. Multi-session safe: conc
 ```
 
 ### Quota Files (`~/.local/share/agent-pets/quota/<pool>.json`)
-Written via `~/.local/bin/agent-pets-report --quota <pool> <5h%> <week%> [5h_reset] [week_reset]` or `--claude-statusline`:
+Written by `agent-pets-report --refresh-quota` (run by the app only for providers the user opted into, named as arguments: `--refresh-quota claude agy codex`; no arguments does nothing), by `--claude-statusline`, or manually by `--quota <pool> <5h%> <week%> [5h_reset] [week_reset]` (legacy `fiveHourPercent`/`weeklyPercent` keys, still supported):
 
 ```json
 {
-  "fiveHourPercent": 42.0,
-  "fiveHourReset": "2h 15m",
-  "weeklyPercent": 68.0,
-  "weeklyReset": "3d",
-  "updatedAt": 1797414000.0
+  "updatedAt": 1797414000.0,
+  "windows": [{ "group": "Gemini", "label": "5h", "percent": 35.6, "resetsAt": 1797417591.0 }],
+  "note": "optional text shown instead of / below the bars"
 }
 ```
+
+`percent` is the used share. Sources: `claude -p "/usage"` (text), `agy -p "/usage" --output-format json`, Codex session logs. Both CLIs' output formats can change between versions; the parsers are `parse_claude_usage` / `parse_agy_usage`.
+
+Agents with no query interface (e.g. Muse) can **push** this file themselves: write `quota/<agent_id>.json` with `updatedAt` and `resetsAt` as epoch seconds. No toggle is needed; the app only reads the local file, shows its age, and hides windows past `resetsAt`.
+
+**Antigravity permission prompts** have no hook event. The reporter marks `pendingCommand` on `run_command`, and the app reports `approval` if the agent process has spawned nothing 4s later. Prompts for other tools are not detected.
 
 Quota pool lookup order in `StatusEngine.readQuota(for:)`:
 - `claude_app` / `claude_cli` → `<agent_id>.json`, then `claude.json`
@@ -107,7 +115,7 @@ Every sprite in `Sources/PixelArt.swift` is an array of **16 strings, each exact
 ./build.sh              # Fast native compile (~20s) into build/AgentPets.app
 ./install.sh            # Installs ~/Applications/AgentPets.app, CLI, hooks, and restarts LaunchAgent
 ```
-- Test alerts/animations without waiting for real agents: Menu bar `✦` → **演示模式** or **测试一次「需审批」强提醒**.
+- Test alerts/animations without waiting for real agents: Menu bar `✦` → **演示模式 / Demo** or **测试提醒 / Test alert**.
 - Test quota hover/detail card:
   ```bash
   ~/.local/bin/agent-pets-report --quota claude 42 68 "2h 15m" "3d"
@@ -117,6 +125,6 @@ Every sprite in `Sources/PixelArt.swift` is an array of **16 strings, each exact
 ---
 
 ## 4. Non-Negotiable Guardrails
-- **Never** add outbound network calls, telemetry, or credential/cookie/OAuth token reading.
+- **Never** add network code, telemetry, or credential/cookie/OAuth token reading. Quota comes from official CLIs or local logs only, and every source stays off until the user turns it on.
 - **Never** resize the main pet-bar `NSPanel` on click or hover — keep popups in `detailPanel` and `quotaPanel` so double-clicking never shifts the sprites.
 - **Never** hardcode `/Users/<username>` anywhere in tracked files; always derive paths from `$HOME` or `FileManager.default.homeDirectoryForCurrentUser`.

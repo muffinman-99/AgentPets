@@ -47,6 +47,19 @@ final class StatusEngine: ObservableObject {
             onLayoutChanged?()
         }
     }
+    /// Providers the user explicitly opted into. Empty (the default) means no quota queries at all.
+    @Published private(set) var quotaProviders: Set<String> = []
+    @Published private(set) var isRefreshingQuota = false
+    /// Personal task-board integration (~/AI_Hub), off unless switched on
+    @Published var aiHubEnabled: Bool = false {
+        didSet {
+            UserDefaults.standard.set(aiHubEnabled, forKey: "AgentPets.aiHubEnabled")
+            refreshNow()
+        }
+    }
+    private var lastQuotaRefresh = Date.distantPast
+    private var quotaTimer: Timer?
+
     @Published var isDemoMode: Bool = false {
         didSet {
             refreshNow()
@@ -83,6 +96,9 @@ final class StatusEngine: ObservableObject {
     private var previousStates: [AgentID: AgentWorkState] = [:]
     private var lastAlertDates: [AgentID: Date] = [:]
     private var acknowledgedUntil: [AgentID: Date] = [:]
+    /// "Waiting reply" reports up to this timestamp have been seen by the user
+    private var seenReplyUpTo: [AgentID: TimeInterval] = [:]
+    private var replyGlances: [AgentID: Int] = [:]
 
     var enabledSnapshots: [AgentSnapshot] {
         let enabled = snapshots.filter { customization(for: $0.id).enabled }
@@ -133,8 +149,14 @@ final class StatusEngine: ObservableObject {
             previousStates[agent] = .offline
         }
 
+        if UserDefaults.standard.bool(forKey: "AgentPets.aiHubEnabled") {
+            self.aiHubEnabled = true
+        }
+        self.quotaProviders = Set(UserDefaults.standard.stringArray(forKey: "AgentPets.quotaProviders") ?? [])
+
         refreshNow()
         startTimers()
+        refreshQuota(minimumAge: 1)
     }
 
     func customization(for agent: AgentID) -> PetCustomization {
@@ -228,6 +250,13 @@ final class StatusEngine: ObservableObject {
     }
 
     func startTimers() {
+        quotaTimer?.invalidate()
+        quotaTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshQuota(minimumAge: 240)
+            }
+        }
+
         pollTimer?.invalidate()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -252,14 +281,14 @@ final class StatusEngine: ObservableObject {
                 let now = Date().timeIntervalSince1970
                 if payload.state == "approval" || payload.state == "stuck" || payload.state == "waiting_reply" {
                     payload.state = "idle"
-                    payload.task = "已确认处理"
+                    payload.task = L("已确认处理", "Acknowledged")
                     payload.updatedAt = now
                 }
                 if var sessions = payload.sessions {
                     for (sid, var entry) in sessions {
                         if entry.state == "approval" || entry.state == "stuck" || entry.state == "waiting_reply" {
                             entry.state = "idle"
-                            entry.task = "已确认处理"
+                            entry.task = L("已确认处理", "Acknowledged")
                             entry.updatedAt = now
                             sessions[sid] = entry
                         }
@@ -280,8 +309,8 @@ final class StatusEngine: ObservableObject {
         let payload = HookStatusPayload(
             agent: target.rawValue,
             state: "approval",
-            task: "测试审批提醒：等待你确认执行命令",
-            detail: "这是一条测试提醒，点「跳转」或「已知晓」即可解除。",
+            task: L("测试审批提醒：等待你确认执行命令", "Test alert: waiting for you to approve a command"),
+            detail: L("这是一条测试提醒，点「跳转」或「已知晓」即可解除。", "This is a test. Press Open or Got it to clear it."),
             appName: defaultApps(for: target).first,
             pid: nil,
             updatedAt: now.timeIntervalSince1970
@@ -376,14 +405,14 @@ final class StatusEngine: ObservableObject {
                 return AgentSnapshot(
                     id: agent,
                     state: st,
-                    taskSummary: "演示状态：\(st.label)",
-                    detailText: "可在菜单栏退出「演示模式」恢复真实监控",
+                    taskSummary: L("演示状态：\(st.label)", "Demo: \(st.label)"),
+                    detailText: L("在菜单栏关闭「演示模式」即恢复", "Turn Demo off in the menu bar to resume"),
                     stateSince: now.addingTimeInterval(-Double((idx + 1) * 19)),
                     lastUpdated: now,
-                    sourceLabel: "演示模式",
+                    sourceLabel: L("演示模式", "Demo"),
                     preferredAppName: defaultApps(for: agent).first,
                     hubInfo: AIHubAgentInfo(),
-                    quota: QuotaInfo(fiveHourPercent: Double((idx * 17 + 28) % 95), fiveHourReset: "2h 15m", weeklyPercent: Double((idx * 13 + 42) % 92), weeklyReset: "3d", updatedAt: now.timeIntervalSince1970),
+                    quota: QuotaInfo(updatedAt: now.timeIntervalSince1970, fiveHourPercent: Double((idx * 17 + 28) % 95), fiveHourReset: "2h 15m", weeklyPercent: Double((idx * 13 + 42) % 92), weeklyReset: "3d"),
                     isProcessRunning: st != .offline
                 )
             }
@@ -392,7 +421,7 @@ final class StatusEngine: ObservableObject {
         }
 
         let procActivities = processMonitor.sample()
-        let hubInfos = hubReader.readAll()
+        let hubInfos = aiHubEnabled ? hubReader.readAll() : [:]
         let stuckSeconds = TimeInterval(stuckThresholdMinutes * 60)
         let waitingReplyExpireSeconds: TimeInterval = 15 * 60
 
@@ -404,9 +433,9 @@ final class StatusEngine: ObservableObject {
             let hook = readHookPayload(for: agent)
 
             var state: AgentWorkState = .offline
-            var taskSummary = "未运行"
-            var detailText = "当前未检测到运行中的进程"
-            var sourceLabel = "进程检测"
+            var taskSummary = L("未运行", "Not running")
+            var detailText = L("当前未检测到运行中的进程", "No running process found")
+            var sourceLabel = L("进程检测", "Process scan")
             var preferredApp = proc.detectedAppName
             var lastUpdated = now
 
@@ -419,66 +448,81 @@ final class StatusEngine: ObservableObject {
 
                 if age < 1800 {
                     lastUpdated = hookDate
-                    sourceLabel = "Hook 实时上报"
+                    sourceLabel = L("Hook 实时上报", "Live report")
                     if let app = hook.appName, !app.isEmpty {
                         preferredApp = app
                     }
 
                     if parsed == .approval && !ackActive {
                         state = .approval
-                        taskSummary = hook.task ?? "等待你的审批！"
-                        detailText = hook.detail ?? "请切回对应窗口确认权限或审批弹窗"
+                        taskSummary = hook.task ?? L("等待你的审批！", "Waiting for your approval!")
+                        detailText = hook.detail ?? L("请切回对应窗口确认权限或审批弹窗", "Switch to the window and answer the prompt")
                     } else if parsed == .stuck && !ackActive {
                         state = .stuck
-                        taskSummary = hook.task ?? "疑似卡住"
-                        detailText = hook.detail ?? "长时间无响应，建议切回查看"
+                        taskSummary = hook.task ?? L("疑似卡住", "May be stuck")
+                        detailText = hook.detail ?? L("长时间无响应，建议切回查看", "No response for a while, take a look")
                     } else if parsed == .waitingReply {
-                        if !ackActive && age < waitingReplyExpireSeconds {
+                        let seen = hasSeenReply(agent: agent, appName: preferredApp, reportedAt: hook.updatedAt)
+                        if seen {
+                            state = proc.isRunning ? .idle : .offline
+                            taskSummary = proc.isRunning ? L("待命中", "Standing by") : L("已休眠", "Asleep")
+                            detailText = L("上次回复你已看过", "You've seen the last reply")
+                        } else if !ackActive && age < waitingReplyExpireSeconds {
                             state = .waitingReply
-                            taskSummary = hook.task ?? "已回复，等你回应～"
-                            detailText = hook.detail ?? "本轮已结束，正在等你下一步指示"
+                            taskSummary = hook.task ?? L("已回复，等你回应～", "Replied, your turn")
+                            detailText = hook.detail ?? L("本轮已结束，正在等你下一步指示", "Turn finished, waiting for you")
                         } else {
                             state = proc.isRunning ? .idle : .offline
-                            taskSummary = proc.isRunning ? "待命中" : "已休眠"
-                            detailText = "上次回复已超过 15 分钟"
+                            taskSummary = proc.isRunning ? L("待命中", "Standing by") : L("已休眠", "Asleep")
+                            detailText = L("上次回复已超过 15 分钟", "Last reply was over 15 minutes ago")
                         }
+                    } else if !ackActive && isAwaitingCommandApproval(hook, now: now) {
+                        state = .approval
+                        taskSummary = L("等你允许执行命令", "Waiting for you to allow a command")
+                        detailText = L("命令还没有启动，请切回对应窗口确认", "The command hasn't started; check the window")
                     } else if parsed == .working || parsed == .thinking {
-                        if age >= stuckSeconds && !ackActive {
+                        if age >= stuckSeconds && !proc.isRunning {
+                            state = .offline
+                        } else if age >= stuckSeconds && !ackActive {
                             state = .stuck
-                            taskSummary = "已停滞 \(Int(age / 60)) 分钟：\(hook.task ?? "执行中")"
-                            detailText = "超过 \(stuckThresholdMinutes) 分钟未收到新进展，可能卡在交互确认或长命令上"
+                            let what = hook.task ?? L("执行中", "working")
+                            taskSummary = L("已停滞 \(Int(age / 60)) 分钟：\(what)", "No progress for \(Int(age / 60)) min: \(what)")
+                            detailText = L("超过 \(stuckThresholdMinutes) 分钟未收到新进展，可能卡在交互确认或长命令上", "Nothing new for over \(stuckThresholdMinutes) min; maybe a prompt or a long command")
                         } else {
                             state = parsed
-                            taskSummary = hook.task ?? (parsed == .working ? "执行工具中..." : "思考规划中...")
-                            detailText = hook.detail ?? "上次更新于 \(Int(max(0, age))) 秒前"
+                            taskSummary = hook.task ?? (parsed == .working ? L("执行工具中...", "Running a tool...") : L("思考规划中...", "Thinking..."))
+                            detailText = hook.detail ?? L("上次更新于 \(Int(max(0, age))) 秒前", "Updated \(Int(max(0, age)))s ago")
                         }
                     } else if parsed == .idle {
                         state = proc.isRunning ? .idle : .offline
-                        taskSummary = hook.task ?? (proc.isRunning ? "待命中" : "已休眠")
-                        detailText = hook.detail ?? (proc.isRunning ? "进程运行中，暂无活动任务" : "最近一次上报为空闲")
+                        taskSummary = hook.task ?? (proc.isRunning ? L("待命中", "Standing by") : L("已休眠", "Asleep"))
+                        detailText = hook.detail ?? (proc.isRunning ? L("进程运行中，暂无活动任务", "Running, no active task") : L("最近一次上报为空闲", "Last report was idle"))
                     }
                 }
             }
 
-            if state == .offline || sourceLabel == "进程检测" {
+            if state == .offline || sourceLabel == L("进程检测", "Process scan") {
                 if proc.isBusy {
                     state = .working
-                    taskSummary = hub.claimedTaskTitle ?? "活跃运行中"
-                    detailText = "检测到 \(proc.detectedAppName ?? agent.displayName) 进程高活跃（\(proc.pidCount) 个进程）"
-                    sourceLabel = "进程活跃检测"
+                    taskSummary = hub.claimedTaskTitle ?? L("活跃运行中", "Busy")
+                    let name = proc.detectedAppName ?? agent.displayName
+                    detailText = L("检测到 \(name) 进程高活跃（\(proc.pidCount) 个进程）", "\(name) is busy (\(proc.pidCount) processes)")
+                    sourceLabel = L("进程活跃检测", "Activity scan")
                 } else if proc.isRunning {
                     state = .idle
-                    taskSummary = "运行中 · 待命"
-                    detailText = "\(proc.detectedAppName ?? agent.displayName) 已打开，当前处于空闲状态"
-                    sourceLabel = "进程检测"
+                    taskSummary = L("运行中 · 待命", "Running · standing by")
+                    let name = proc.detectedAppName ?? agent.displayName
+                    detailText = L("\(name) 已打开，当前处于空闲状态", "\(name) is open and idle")
+                    sourceLabel = L("进程检测", "Process scan")
                 }
             }
 
             if hub.isClaimExpired && !ackActive && state != .approval && (agent == .claudeCli || agent == .agyApp || agent == .codex || agent == .muse) {
                 state = .stuck
-                taskSummary = "AI_Hub 任务超 2h 未更新"
-                detailText = "认领任务「\(hub.claimedTaskTitle ?? "")」超过 2 小时无进展"
-                sourceLabel = "AI_Hub 任务板"
+                taskSummary = L("AI_Hub 任务超 2h 未更新", "AI_Hub task not updated for 2h")
+                let claim = hub.claimedTaskTitle ?? ""
+                detailText = L("认领任务「\(claim)」超过 2 小时无进展", "Claimed task \"\(claim)\" has had no update for 2h")
+                sourceLabel = L("AI_Hub 任务板", "AI_Hub board")
             }
 
             if previousStates[agent] != state {
@@ -503,7 +547,8 @@ final class StatusEngine: ObservableObject {
             if isEnabled && state.needsAttention && !ackActive {
                 let wasAttending = previousStates[agent]?.needsAttention ?? false
                 let lastAlert = lastAlertDates[agent] ?? .distantPast
-                if !wasAttending || now.timeIntervalSince(lastAlert) > 60 {
+                let repeatDue = state == .approval && now.timeIntervalSince(lastAlert) > 60
+                if (!wasAttending && now.timeIntervalSince(lastAlert) > 60) || repeatDue {
                     lastAlertDates[agent] = now
                     fireStrongAlert(for: snap)
                 }
@@ -520,6 +565,37 @@ final class StatusEngine: ObservableObject {
 
         snapshots = nextSnapshots
         onSnapshotsUpdated?(nextSnapshots)
+    }
+
+    /// A command announced over 4s ago with no process to show for it is waiting on a permission prompt.
+    private func isAwaitingCommandApproval(_ hook: HookStatusPayload, now: Date) -> Bool {
+        (hook.sessions ?? [:]).values.contains { entry in
+            guard entry.pendingCommand == true, let pid = entry.pid else { return false }
+            let age = now.timeIntervalSince1970 - entry.updatedAt
+            return age >= 4 && age < 1800 && !ProcessMonitor.hasSpawned(pid, since: entry.updatedAt)
+        }
+    }
+
+    /// Read receipt: the agent's app stays frontmost, with the user active, for two polls (~4s).
+    /// It cannot tell which tab or conversation is on screen.
+    private func hasSeenReply(agent: AgentID, appName: String?, reportedAt: TimeInterval) -> Bool {
+        if (seenReplyUpTo[agent] ?? 0) >= reportedAt { return true }
+
+        let front = NSWorkspace.shared.frontmostApplication
+        let frontNames = [front?.localizedName, front?.bundleURL?.deletingPathExtension().lastPathComponent]
+            .compactMap { $0?.lowercased() }
+        let anyInput = CGEventType(rawValue: ~0)!
+        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
+
+        guard let appName, frontNames.contains(appName.lowercased()), idle < 60 else {
+            replyGlances[agent] = 0
+            return false
+        }
+        replyGlances[agent, default: 0] += 1
+        guard replyGlances[agent, default: 0] >= 2 else { return false }
+        replyGlances[agent] = 0
+        seenReplyUpTo[agent] = reportedAt
+        return true
     }
 
     private func readHookPayload(for agent: AgentID) -> HookStatusPayload? {
@@ -545,11 +621,61 @@ final class StatusEngine: ObservableObject {
             let file = quotaDir.appendingPathComponent("\(name).json")
             if let data = try? Data(contentsOf: file),
                let info = try? JSONDecoder().decode(QuotaInfo.self, from: data),
-               info.hasAnyValue {
+               !info.rows.isEmpty || info.note != nil {
                 return info
             }
         }
         return nil
+    }
+
+    // MARK: - Quota refresh
+
+    func setQuotaProvider(_ provider: QuotaProvider, enabled: Bool) {
+        if enabled {
+            quotaProviders.insert(provider.rawValue)
+        } else {
+            quotaProviders.remove(provider.rawValue)
+            removeQuotaFile(provider.rawValue)
+        }
+        UserDefaults.standard.set(quotaProviders.sorted(), forKey: "AgentPets.quotaProviders")
+        refreshQuota()
+        refreshNow()
+    }
+
+    private func removeQuotaFile(_ pool: String) {
+        try? FileManager.default.removeItem(at: quotaDir.appendingPathComponent("\(pool).json"))
+    }
+
+    /// Runs `agent-pets-report --refresh-quota` off the main thread, at most one at a time.
+    func refreshQuota(minimumAge: TimeInterval = 0) {
+        guard !quotaProviders.isEmpty,
+              !isRefreshingQuota,
+              Date().timeIntervalSince(lastQuotaRefresh) >= minimumAge else { return }
+
+        let installed = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".local/bin/agent-pets-report")
+        guard let script = Bundle.main.url(forResource: "agent-pets-report", withExtension: "py")
+                ?? (FileManager.default.fileExists(atPath: installed.path) ? installed : nil) else { return }
+
+        isRefreshingQuota = true
+        lastQuotaRefresh = Date()
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        let requested = quotaProviders
+        proc.arguments = ["python3", script.path, "--refresh-quota"] + requested.sorted()
+        proc.terminationHandler = { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isRefreshingQuota = false
+                // A provider switched off while this query was running must not leave data behind
+                requested.subtracting(self.quotaProviders).forEach(self.removeQuotaFile)
+                self.refreshNow()
+                if !self.quotaProviders.subtracting(requested).isEmpty {
+                    self.refreshQuota()
+                }
+            }
+        }
+        do { try proc.run() } catch { isRefreshingQuota = false }
     }
 
     private func fireStrongAlert(for snapshot: AgentSnapshot) {
@@ -563,8 +689,8 @@ final class StatusEngine: ObservableObject {
         }
 
         let title = (snapshot.state == .approval)
-            ? "\(snapshot.id.displayName) 需要你的审批！"
-            : "\(snapshot.id.displayName) 疑似卡住了"
+            ? L("\(snapshot.id.displayName) 需要你的审批！", "\(snapshot.id.displayName) needs your approval!")
+            : L("\(snapshot.id.displayName) 疑似卡住了", "\(snapshot.id.displayName) may be stuck")
         sendNotification(title: title, body: snapshot.taskSummary)
     }
 
@@ -576,7 +702,7 @@ final class StatusEngine: ObservableObject {
             sound.volume = 0.35
             sound.play()
         }
-        sendNotification(title: "\(snapshot.id.displayName) 正在等你回复", body: snapshot.taskSummary)
+        sendNotification(title: L("\(snapshot.id.displayName) 正在等你回复", "\(snapshot.id.displayName) is waiting for you"), body: snapshot.taskSummary)
     }
 
     private func sendNotification(title: String, body: String) {

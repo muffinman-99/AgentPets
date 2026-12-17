@@ -16,10 +16,8 @@ for arg in "$@"; do
   esac
 done
 
-if [ ! -d "$APP_SRC" ]; then
-  echo "App bundle not found at $APP_SRC, compiling first..."
-  "$PROJECT_DIR/build.sh"
-fi
+# Always rebuild so an old build/ directory is never installed
+"$PROJECT_DIR/build.sh"
 
 mkdir -p "$HOME/Applications" "$BIN_DIR" "$HOME/.local/share/agent-pets/status" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
 

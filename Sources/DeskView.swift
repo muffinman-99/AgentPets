@@ -202,86 +202,135 @@ struct DetailPopupHostView: View {
     }
 }
 
-struct QuotaTooltipHostView: View {
-    @ObservedObject var engine: StatusEngine
-
-    var body: some View {
-        Group {
-            if let hoveredId = engine.hoveredAgent,
-               engine.selectedAgent == nil,
-               let snap = engine.snapshots.first(where: { $0.id == hoveredId }),
-               let quota = snap.quota,
-               quota.hasAnyValue {
-                QuotaBarCard(agentName: snap.id.displayName, quota: quota)
-            } else {
-                Color.clear
-            }
-        }
-        .padding(6)
-        .background(Color.clear)
-    }
-}
-
-struct QuotaBarCard: View {
-    let agentName: String
+struct QuotaRows: View {
     let quota: QuotaInfo
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("\(agentName) 额度")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.92))
-
-            if let fiveH = quota.fiveHourPercent {
-                quotaRow(label: "5h", percent: fiveH, reset: quota.fiveHourReset)
+        VStack(alignment: .leading, spacing: 4) {
+            let rows = quota.rows
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                if let group = row.group, index == 0 || rows[index - 1].group != group {
+                    Text(group)
+                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.55))
+                }
+                quotaRow(row)
             }
-            if let week = quota.weeklyPercent {
-                quotaRow(label: "周", percent: week, reset: quota.weeklyReset)
+            if let note = quota.note ?? (rows.isEmpty ? L("上次记录已过期，等待更新", "Last record expired, waiting for an update") : nil) {
+                Text(note)
+                    .font(.system(size: 9.5))
+                    .foregroundColor(.white.opacity(0.6))
+            }
+            if !rows.isEmpty {
+                Text(L("已用比例 · 右侧为重置倒计时", "Used · time until reset on the right"))
+                    .font(.system(size: 8.5))
+                    .foregroundColor(.white.opacity(0.4))
+                if !quota.ageDisplay.isEmpty {
+                    Text(quota.isStale ? L("\(quota.ageDisplay) · 可能已过旧", "\(quota.ageDisplay) · may be outdated") : quota.ageDisplay)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundColor(quota.isStale ? Color(hex: "#FBBF24") : .white.opacity(0.7))
+                }
+            }
+        }
+    }
+
+    private func quotaRow(_ row: QuotaWindow) -> some View {
+        let clamped = min(100, max(0, row.percent))
+        let barColor = Color(hex: clamped >= 85 ? "#FF5C77" : (clamped >= 60 ? "#FBBF24" : "#4ADE80"))
+        return HStack(spacing: 6) {
+            Text(row.displayLabel)
+                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .foregroundColor(.white.opacity(0.75))
+                .lineLimit(1)
+                .frame(width: 34, alignment: .leading)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 2.5).fill(Color.white.opacity(0.14))
+                    RoundedRectangle(cornerRadius: 2.5).fill(barColor)
+                        .frame(width: max(2, geo.size.width * CGFloat(clamped / 100.0)))
+                }
+            }
+            .frame(height: 5)
+            Text("\(Int(clamped.rounded()))%")
+                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                .foregroundColor(barColor)
+                .frame(width: 30, alignment: .trailing)
+            Text(row.resetDisplay)
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundColor(.white.opacity(0.55))
+                .lineLimit(1)
+                .frame(width: 46, alignment: .trailing)
+        }
+    }
+}
+
+/// Shown on hover for every pet, with or without quota data.
+struct HoverCard: View {
+    let snapshot: AgentSnapshot
+
+    var enabledProviders: Set<String> = []
+
+    private var missingQuotaText: String {
+        let provider: QuotaProvider?
+        switch snapshot.id {
+        case .claudeApp, .claudeCli: provider = .claude
+        case .agyApp, .agyCli: provider = .agy
+        case .codex: provider = .codex
+        default: provider = nil
+        }
+        if let provider, !enabledProviders.contains(provider.rawValue) {
+            return L("额度查询未开启（菜单栏 ✦ → 设置引导）", "Usage bars are off (✦ menu → Setup)")
+        }
+        switch snapshot.id {
+        case .muse:
+            return L("暂无数据：让 Muse 写入额度文件后显示", "No data yet: ask Muse to write its usage file")
+        case .claudeApp, .claudeCli, .agyApp, .agyCli:
+            return L("额度读取中…（需安装并登录对应 CLI）", "Reading usage… (needs the CLI installed and signed in)")
+        case .codex:
+            return L("暂无额度记录，用一次 Codex 后出现", "No record yet, appears after you use Codex")
+        default:
+            return L("该 Agent 暂不支持自动读取额度", "Usage can't be read for this agent")
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Circle().fill(snapshot.state.badgeColor).frame(width: 6, height: 6)
+                Text(snapshot.id.displayName)
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.95))
+                Spacer()
+                Text(snapshot.state.label)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.65))
+            }
+            Text(snapshot.taskSummary)
+                .font(.system(size: 10))
+                .foregroundColor(.white.opacity(0.75))
+                .lineLimit(1)
+
+            if let quota = snapshot.quota {
+                QuotaRows(quota: quota)
+            } else {
+                Text(missingQuotaText)
+                    .font(.system(size: 9.5))
+                    .foregroundColor(.white.opacity(0.5))
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .frame(width: 196)
+        .frame(width: 240)
         .background(
             RoundedRectangle(cornerRadius: 9)
-                .fill(Color(hex: "#141824").opacity(0.92))
+                .fill(Color(hex: "#141824").opacity(0.94))
                 .overlay(
                     RoundedRectangle(cornerRadius: 9)
                         .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
                 )
         )
         .shadow(color: .black.opacity(0.36), radius: 8, x: 0, y: 3)
-    }
-
-    private func quotaRow(label: String, percent: Double, reset: String?) -> some View {
-        let clamped = min(100, max(0, percent))
-        let barColor: Color = clamped >= 85 ? Color(hex: "#FF5C77") : (clamped >= 60 ? Color(hex: "#FBBF24") : Color(hex: "#4ADE80"))
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Text(label)
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.75))
-                Text("\(Int(clamped.rounded()))%")
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(barColor)
-                Spacer()
-                if let reset, !reset.isEmpty {
-                    Text(reset)
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.55))
-                }
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 2.5)
-                        .fill(Color.white.opacity(0.14))
-                    RoundedRectangle(cornerRadius: 2.5)
-                        .fill(barColor)
-                        .frame(width: max(2, geo.size.width * CGFloat(clamped / 100.0)))
-                }
-            }
-            .frame(height: 5)
-        }
+        .padding(8)
     }
 }
 
@@ -422,16 +471,9 @@ struct AgentDetailDrawer: View {
                     .lineLimit(2)
             }
 
-            if let quota = snapshot.quota, quota.hasAnyValue {
-                VStack(alignment: .leading, spacing: 4) {
-                    if let fiveH = quota.fiveHourPercent {
-                        inlineQuotaRow(label: "5h额度", percent: fiveH, reset: quota.fiveHourReset)
-                    }
-                    if let week = quota.weeklyPercent {
-                        inlineQuotaRow(label: "周额度", percent: week, reset: quota.weeklyReset)
-                    }
-                }
-                .padding(.vertical, 2)
+            if let quota = snapshot.quota {
+                QuotaRows(quota: quota)
+                    .padding(.vertical, 2)
             }
 
             if let claimed = snapshot.hubInfo.claimedTaskTitle {
@@ -461,7 +503,7 @@ struct AgentDetailDrawer: View {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.up.forward.app")
                             .font(.system(size: 10))
-                        Text("跳转窗口")
+                        Text(L("跳转窗口", "Open"))
                             .font(.system(size: 10.5, weight: .semibold))
                     }
                     .foregroundColor(.white)
@@ -479,7 +521,7 @@ struct AgentDetailDrawer: View {
                         HStack(spacing: 3) {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 9.5, weight: .bold))
-                            Text("已知晓")
+                            Text(L("已知晓", "Got it"))
                                 .font(.system(size: 10.5, weight: .semibold))
                         }
                         .foregroundColor(.white.opacity(0.92))
@@ -517,33 +559,5 @@ struct AgentDetailDrawer: View {
                 )
         )
         .shadow(color: .black.opacity(0.42), radius: 10, x: 0, y: 4)
-    }
-
-    private func inlineQuotaRow(label: String, percent: Double, reset: String?) -> some View {
-        let clamped = min(100, max(0, percent))
-        let barColor: Color = clamped >= 85 ? Color(hex: "#FF5C77") : (clamped >= 60 ? Color(hex: "#FBBF24") : Color(hex: "#4ADE80"))
-        return HStack(spacing: 6) {
-            Text(label)
-                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.7))
-                .frame(width: 40, alignment: .leading)
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 2.5).fill(Color.white.opacity(0.14))
-                    RoundedRectangle(cornerRadius: 2.5).fill(barColor)
-                        .frame(width: max(2, geo.size.width * CGFloat(clamped / 100.0)))
-                }
-            }
-            .frame(height: 5)
-            Text("\(Int(clamped.rounded()))%")
-                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                .foregroundColor(barColor)
-                .frame(width: 28, alignment: .trailing)
-            if let reset, !reset.isEmpty {
-                Text(reset)
-                    .font(.system(size: 9, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.5))
-            }
-        }
     }
 }

@@ -10,6 +10,16 @@
 
 ---
 
+## Let your AI install it
+
+```text
+Read https://github.com/<your-username>/AgentPets/blob/main/SETUP_FOR_AGENTS.md and install AgentPets for me. Tell me what you are doing at each step and ask me before deciding anything.
+```
+
+Any AI agent that can run commands on your Mac will do. A chat-only AI works too: it will tell you what to paste, one step at a time.
+
+---
+
 ## Why AgentPets?
 
 Running multiple AI agents across terminals and desktop apps makes it easy to miss when one is **waiting for approval**, **stuck on a command**, or **finished and waiting for your reply**.
@@ -30,7 +40,7 @@ Running multiple AI agents across terminals and desktop apps makes it easy to mi
   | **Thinking** | White `...` bubble | Gentle bobbing | Silent |
   | **Needs Approval** | Pulsing red `!` bubble | Energetic jump + red glow | Pops to top + chime + macOS notification |
   | **Stuck** | Blue sweat drop | Shivering + amber glow | Pops to top + chime + macOS notification |
-  | **Waiting for Reply** | Cyan `?` bubble | Expectant gentle bounce | Gentle `Tink` + notification (auto-idles after 15m) |
+  | **Waiting for Reply** | Cyan `?` bubble | Expectant gentle bounce | Gentle `Tink` + notification (clears once you have viewed the app, or after 15m) |
   | **Idle** | Floating `zZ` | Sleepy eyes, completely still | Silent |
   | **Offline** | None | Solid grayscale (no text bleed), completely still | Silent |
 - **Pet Studio (Custom Accessories, Colors & Backgrounds)**:
@@ -39,10 +49,10 @@ Running multiple AI agents across terminals and desktop apps makes it easy to mi
   - Tracks concurrent sessions per agent by `session_id` / `conversationId` and aggregates by priority (`Approval > Stuck > Working > Thinking > Waiting Reply > Idle`), so one finished session never hides another active or approval-blocked session.
 - **Zero-Friction, Zero-Shift Interaction**:
   - Drag (> 5pt threshold) anywhere to place on your desktop (position persisted; never steals clicks).
-  - **Hover** a pet with quota data to preview its 5h / weekly usage progress bar in an independent floating tooltip (works even when unfocused).
+  - **Hover** a pet for a floating card with its current task and 5h / weekly quota bars (works even when unfocused).
   - **Single-click** a pet for a compact independent detail card (never shifts the pet bar; auto-closes after 5s; pauses on hover).
   - **Double-click** a pet to jump straight to its App or Terminal window (macOS 15 reliable activation).
-  - Menu bar `✦` icon for quick Floating/Desktop layer toggle, Background Style, Hide Offline, Size, Do Not Disturb, Stuck Threshold, Demo Mode, and Pet Studio.
+  - Menu bar `✦`: Customize, Size, Background, On top, Running only, Mute, Stuck after, Demo. The app is in Chinese or English, following your system language.
 
 ---
 
@@ -83,44 +93,29 @@ Example:
 
 Status files are stored locally as plain JSON in `~/.local/share/agent-pets/status/<agent_id>.json`.
 
-### Optional 5h / Weekly Quota Hover Bar
+### Quota Bars (5h / Weekly)
 
-AgentPets stays **100% local and never touches credentials or cookies**. You can optionally feed 5-hour and weekly usage percentages to display a sleek hover progress bar above any pet:
+Hover a pet to see used percentage and time until reset. **Off by default**: turn on each source in the first-launch guide (later: menu bar ✦ → Setup…). Enabled sources refresh at launch, every 5 minutes, and on hover when older than 2 minutes.
 
-#### 1. Claude (App & CLI) — Official Auto-Sync via `statusLine`
-Claude Code natively pipes official `rate_limits` (`five_hour` / `seven_day`) JSON to its `statusLine` command. Enable it with one command (does not overwrite an existing custom `statusLine`):
+| Agent | Source |
+|---|---|
+| Claude App / CLI | `claude -p "/usage"` (Claude Code CLI installed and signed in) |
+| Antigravity App / CLI | `agy -p "/usage"`, split into Gemini and Claude/GPT groups (`agy` installed and signed in) |
+| Codex | the `rate_limits` field in local session logs under `~/.codex/sessions` (expired windows are hidden) |
+| Muse | no query interface; ask Muse to write `~/.local/share/agent-pets/quota/muse.json` itself (format in AGENTS.md); the card shows its age |
+| Others | no automatic source yet; write them manually |
 
-```bash
-python3 scripts/install-hooks.py --with-claude-quota
-```
-
-Or add to `~/.claude/settings.json` manually:
-```json
-"statusLine": {
-  "type": "command",
-  "command": "~/.local/bin/agent-pets-report --claude-statusline"
-}
-```
-
-#### 2. Any Other Agent (Antigravity, Codex, Gemini CLI, Cursor, Muse, etc.)
-Feed quota data from any local script or external usage tool:
+Manual write (any agent):
 
 ```bash
 ~/.local/bin/agent-pets-report --quota <agent> <5h_percent> <weekly_percent> [5h_reset] [weekly_reset]
-
-# Examples (note: agy and gemini use separate quota pools):
-~/.local/bin/agent-pets-report --quota claude 42 68 "2h 15m" "3d"
-~/.local/bin/agent-pets-report --quota agy 25 50 "3h 10m" "4d"
-~/.local/bin/agent-pets-report --quota gemini 15 30 "4h" "5d"
 ```
-
-Quota JSON files are stored at `~/.local/share/agent-pets/quota/<agent>.json` (`claude.json` is shared by `claude_app` & `claude_cli`; `agy.json` is shared by `agy_app` & `agy_cli`; `gemini.json` is separate).
 
 ---
 
 ## Privacy & Security
 
-- **100% local**: Zero network calls, zero telemetry, zero cloud sync.
+- **No telemetry, no cloud sync**: AgentPets has no network code. Quota queries are off by default; only after you enable a source does it run the official `claude` / `agy` CLIs (which contact their own services) or read Codex's local logs.
 - **Read-only process monitoring**: Uses native macOS `NSWorkspace` and `libproc` CPU deltas only.
 - **No secrets or raw prompts**: Hook scripts only record event types, tool names, and directory names — never raw user prompts or credentials. See [SECURITY.md](SECURITY.md).
 
