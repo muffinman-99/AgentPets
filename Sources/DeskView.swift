@@ -171,6 +171,7 @@ struct DeskView: View {
 
 struct DetailPopupHostView: View {
     @ObservedObject var engine: StatusEngine
+    var onSetup: () -> Void = {}
 
     var body: some View {
         Group {
@@ -186,6 +187,8 @@ struct DetailPopupHostView: View {
                         engine.acknowledge(agent: snap.id)
                         engine.selectAgent(nil)
                     },
+                    enabledProviders: engine.quotaProviders,
+                    onSetup: onSetup,
                     onClose: {
                         engine.selectAgent(nil)
                     }
@@ -216,17 +219,17 @@ struct QuotaRows: View {
                 }
                 quotaRow(row)
             }
-            if let note = quota.note ?? (rows.isEmpty ? L("上次记录已过期，等待更新", "Last record expired, waiting for an update") : nil) {
+            if let note = quota.note ?? (rows.isEmpty ? tr("q_expired") : nil) {
                 Text(note)
                     .font(.system(size: 9.5))
                     .foregroundColor(.white.opacity(0.6))
             }
             if !rows.isEmpty {
-                Text(L("已用比例 · 右侧为重置倒计时", "Used · time until reset on the right"))
+                Text(tr("q_caption"))
                     .font(.system(size: 8.5))
                     .foregroundColor(.white.opacity(0.4))
                 if !quota.ageDisplay.isEmpty {
-                    Text(quota.isStale ? L("\(quota.ageDisplay) · 可能已过旧", "\(quota.ageDisplay) · may be outdated") : quota.ageDisplay)
+                    Text(quota.isStale ? tr("q_stale", ["age": quota.ageDisplay]) : quota.ageDisplay)
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundColor(quota.isStale ? Color(hex: "#FBBF24") : .white.opacity(0.7))
                 }
@@ -271,26 +274,12 @@ struct HoverCard: View {
     var enabledProviders: Set<String> = []
 
     private var missingQuotaText: String {
-        let provider: QuotaProvider?
-        switch snapshot.id {
-        case .claudeApp, .claudeCli: provider = .claude
-        case .agyApp, .agyCli: provider = .agy
-        case .codex: provider = .codex
-        default: provider = nil
+        if let provider = QuotaProvider(agent: snapshot.id) {
+            if !provider.isAvailable { return tr("hv_need") }
+            if !enabledProviders.contains(provider.rawValue) { return tr("hv_off") }
+            return tr(provider == .codex ? "hv_codex" : "hv_cli")
         }
-        if let provider, !enabledProviders.contains(provider.rawValue) {
-            return L("额度查询未开启（菜单栏 ✦ → 设置引导）", "Usage bars are off (✦ menu → Setup)")
-        }
-        switch snapshot.id {
-        case .muse:
-            return L("暂无数据：让 Muse 写入额度文件后显示", "No data yet: ask Muse to write its usage file")
-        case .claudeApp, .claudeCli, .agyApp, .agyCli:
-            return L("额度读取中…（需安装并登录对应 CLI）", "Reading usage… (needs the CLI installed and signed in)")
-        case .codex:
-            return L("暂无额度记录，用一次 Codex 后出现", "No record yet, appears after you use Codex")
-        default:
-            return L("该 Agent 暂不支持自动读取额度", "Usage can't be read for this agent")
-        }
+        return tr(snapshot.id == .muse ? "hv_muse" : "hv_none")
     }
 
     var body: some View {
@@ -421,6 +410,8 @@ struct AgentDetailDrawer: View {
     let snapshot: AgentSnapshot
     let onJump: () -> Void
     let onAck: () -> Void
+    var enabledProviders: Set<String> = []
+    var onSetup: () -> Void = {}
     let onClose: () -> Void
 
     var body: some View {
@@ -474,6 +465,11 @@ struct AgentDetailDrawer: View {
             if let quota = snapshot.quota {
                 QuotaRows(quota: quota)
                     .padding(.vertical, 2)
+            } else if let provider = QuotaProvider(agent: snapshot.id), !enabledProviders.contains(provider.rawValue) {
+                Button(tr(provider.isAvailable ? "q_enable" : "src_how"), action: onSetup)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundColor(Color(hex: "#60A5FA"))
             }
 
             if let claimed = snapshot.hubInfo.claimedTaskTitle {
@@ -503,7 +499,7 @@ struct AgentDetailDrawer: View {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.up.forward.app")
                             .font(.system(size: 10))
-                        Text(L("跳转窗口", "Open"))
+                        Text(tr("open"))
                             .font(.system(size: 10.5, weight: .semibold))
                     }
                     .foregroundColor(.white)
@@ -521,7 +517,7 @@ struct AgentDetailDrawer: View {
                         HStack(spacing: 3) {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 9.5, weight: .bold))
-                            Text(L("已知晓", "Got it"))
+                            Text(tr("got_it"))
                                 .font(.system(size: 10.5, weight: .semibold))
                         }
                         .foregroundColor(.white.opacity(0.92))

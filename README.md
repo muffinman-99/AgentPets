@@ -52,7 +52,7 @@ Running multiple AI agents across terminals and desktop apps makes it easy to mi
   - **Hover** a pet for a floating card with its current task and 5h / weekly quota bars (works even when unfocused).
   - **Single-click** a pet for a compact independent detail card (never shifts the pet bar; auto-closes after 5s; pauses on hover).
   - **Double-click** a pet to jump straight to its App or Terminal window (macOS 15 reliable activation).
-  - Menu bar `✦`: Customize, Size, Background, On top, Running only, Mute, Stuck after, Demo. The app is in Chinese or English, following your system language.
+  - Menu bar `✦`: Customize, Size, Background, On top, Running only, Mute, Stuck after, Demo. The app speaks 16 languages, following your system unless you pick one in the menu.
 
 ---
 

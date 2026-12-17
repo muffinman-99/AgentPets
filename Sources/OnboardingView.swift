@@ -1,121 +1,180 @@
 import SwiftUI
 
-
 enum QuotaProvider: String, CaseIterable, Identifiable {
     case claude, agy, codex
 
     var id: String { rawValue }
 
-    var title: String {
+    init?(agent: AgentID) {
+        switch agent {
+        case .claudeApp, .claudeCli: self = .claude
+        case .agyApp, .agyCli: self = .agy
+        case .codex: self = .codex
+        default: return nil
+        }
+    }
+
+    var title: String { self == .codex ? "Codex" : tr("p_\(rawValue)") }
+
+    /// Exactly what turning this on makes the app do.
+    var explanation: String { tr("p_\(rawValue)_x") }
+
+    var toolName: String {
         switch self {
-        case .claude: return L("Claude（App 与 CLI）", "Claude (app and CLI)")
-        case .agy: return L("Antigravity（App 与 CLI）", "Antigravity (app and CLI)")
+        case .claude: return "Claude Code"
+        case .agy: return "Antigravity (agy)"
         case .codex: return "Codex"
         }
     }
 
-    /// Exactly what turning this on makes the app do.
-    var explanation: String {
-        switch self {
-        case .claude: return L("运行 claude -p \"/usage\"。Claude Code 用你已登录的账号联网查询。", "Runs claude -p \"/usage\". Claude Code asks online with your signed-in account.")
-        case .agy: return L("运行 agy -p \"/usage\"。Antigravity CLI 用你已登录的账号联网查询。", "Runs agy -p \"/usage\". Antigravity CLI asks online with your signed-in account.")
-        case .codex: return L("不联网。扫描本机 ~/.codex/sessions 会话日志，只取其中的额度字段。", "Offline. Scans session logs in ~/.codex/sessions and keeps only the quota numbers.")
-        }
-    }
-
-    var cliName: String? {
-        switch self {
-        case .claude: return "claude"
-        case .agy: return "agy"
-        case .codex: return nil
-        }
+    private static func hasCLI(_ name: String) -> Bool {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+            .contains { FileManager.default.isExecutableFile(atPath: "\($0)/\(name)") }
     }
 
     var isAvailable: Bool {
-        let fm = FileManager.default
-        let home = fm.homeDirectoryForCurrentUser.path
-        guard let cli = cliName else { return fm.fileExists(atPath: "\(home)/.codex/sessions") }
-        return ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
-            .contains { fm.isExecutableFile(atPath: "\($0)/\(cli)") }
+        switch self {
+        case .claude: return Self.hasCLI("claude")
+        case .agy: return Self.hasCLI("agy")
+        case .codex:
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            return FileManager.default.fileExists(atPath: "\(home)/.codex/sessions")
+        }
     }
+
+    /// Codex is installed but has not written any session yet: nothing to install.
+    var onlyNeedsFirstUse: Bool { self == .codex && !isAvailable && Self.hasCLI("codex") }
 }
 
+/// Three steps, one button per choice; commands stay behind "Details".
 struct OnboardingView: View {
     @ObservedObject var engine: StatusEngine
     var onOpenStudio: () -> Void
     var onDone: () -> Void
 
-    @State private var copied = false
-    @State private var showManual = false
-
-    /// What the user pastes into their own AI agent; the guide does the talking from there.
-    private var agentPrompt: String {
-        let guide = Bundle.main.url(forResource: "SETUP_FOR_AGENTS", withExtension: "md")?.path
-            ?? "~/Applications/AgentPets.app/Contents/Resources/SETUP_FOR_AGENTS.md"
-        return L("请阅读这个文件：\(guide) 。我刚装好 AgentPets，请按里面的说明帮我检查和设置，一步一步告诉我在做什么，需要我决定的先问我。",
-                 "Please read this file: \(guide) . I just installed AgentPets. Follow it to check and set things up, tell me what you are doing at each step, and ask me before deciding anything.")
-    }
+    /// Which copy control was used last; the next-step note stays under it.
+    @State private var copied: String?
+    @State private var openDetails: Set<String> = []
+    @State private var tick = 0
+    private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(L("✦ 让你的 AI 帮你设置", "✦ Let your AI set it up"))
-                .font(.system(size: 18, weight: .bold))
-            Text(L("点下面的按钮，再粘贴给任意一个 AI 助手（Claude、Antigravity、Codex…）。", "Press the button, then paste into any AI assistant (Claude, Antigravity, Codex…)."))
-                .font(.system(size: 12.5))
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 8) {
+            Button(tr("ob_help_link")) { copy("all", tr("ob_prompt", ["guide": guidePath])) }
+                .buttonStyle(.plain)
+                .font(.system(size: 11))
+                .underline()
+                .foregroundColor(Color(hex: "#2563EB"))
+            if copied == "all" { nextStep }
 
-            Button {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(agentPrompt, forType: .string)
-                copied = true
-            } label: {
-                Text(copied ? L("✓ 已复制，去粘贴给你的 AI", "✓ Copied. Now paste it to your AI") : L("复制给我的 AI", "Copy for my AI"))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: copied ? "#15803D" : "#2563EB")))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            heading(tr("step_pets"))
+            filled(tr("ob_choose"), primary: false, action: onOpenStudio)
 
-            DisclosureGroup(L("我想自己设置", "I'll set it up myself"), isExpanded: $showManual) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(L("额度显示，默认全部关闭：", "Usage limits, all off by default:"))
-                        .font(.system(size: 11.5, weight: .semibold))
-                    ForEach(QuotaProvider.allCases) { provider in
-                        Toggle(isOn: Binding(
-                            get: { engine.quotaProviders.contains(provider.rawValue) },
-                            set: { engine.setQuotaProvider(provider, enabled: $0) }
-                        )) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(provider.title + (provider.isAvailable ? "" : L("　（本机未检测到）", " (not found on this Mac)")))
-                                    .font(.system(size: 12, weight: .semibold))
-                                Text(provider.explanation)
-                                    .font(.system(size: 10.5))
-                                    .foregroundColor(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .toggleStyle(.checkbox)
-                        .disabled(!provider.isAvailable)
-                    }
-                    Button(L("选择显示哪些小精灵…", "Choose which pets to show…"), action: onOpenStudio)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 8)
-            }
-            .font(.system(size: 12))
+            heading(tr("step_usage"))
+            ForEach(QuotaProvider.allCases) { card($0) }
 
+            heading(tr("step_done"))
+            wrapped(tr("ob_hint"), size: 11).foregroundColor(.secondary)
             HStack {
-                Text(L("悬停看状态 · 单击详情 · 双击跳转 · 拖动换位置", "Hover: status · Click: details · Double-click: jump · Drag: move"))
-                    .font(.system(size: 10.5))
-                    .foregroundColor(.secondary)
                 Spacer()
-                Button(L("关闭", "Close"), action: onDone)
+                filled(tr("done"), primary: true, action: onDone)
             }
         }
         .padding(18)
-        .frame(width: 420)
+        .frame(width: 440)
+        .onReceive(timer) { _ in
+            // A tool installed meanwhile shows up without restarting
+            tick += 1
+            engine.refreshQuota(minimumAge: 120)
+        }
+    }
+
+    private var guidePath: String {
+        Bundle.main.url(forResource: "SETUP_FOR_AGENTS", withExtension: "md")?.path
+            ?? "~/Applications/AgentPets.app/Contents/Resources/SETUP_FOR_AGENTS.md"
+    }
+
+    private func copy(_ key: String, _ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        copied = key
+    }
+
+    private var nextStep: some View {
+        wrapped("✓ " + tr("copy_next"), size: 11).foregroundColor(Color(hex: "#15803D"))
+    }
+
+    private func wrapped(_ text: String, size: CGFloat) -> some View {
+        Text(text).font(.system(size: size)).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func heading(_ text: String) -> some View {
+        wrapped(text, size: 13.5).bold().padding(.top, 6)
+    }
+
+    private func filled(_ title: String, primary: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: primary ? .semibold : .regular))
+                .foregroundColor(primary ? .white : .primary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 6)
+                    .fill(primary ? Color(hex: "#2563EB") : Color.primary.opacity(0.1)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func usage(_ provider: QuotaProvider) -> String {
+        (engine.quotaInfo(for: provider)?.rows ?? [])
+            .filter { $0.group == nil }
+            .map { "\($0.displayLabel) \(tr("src_used", ["n": Int($0.percent.rounded())]))" }
+            .joined(separator: "   ")
+    }
+
+    private func card(_ provider: QuotaProvider) -> some View {
+        let enabled = engine.quotaProviders.contains(provider.rawValue)
+        let open = openDetails.contains(provider.rawValue)
+        _ = tick  // availability and numbers are re-read on every tick
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(provider.title).font(.system(size: 12, weight: .bold))
+                if enabled {
+                    Text("✓ " + tr("src_on")).font(.system(size: 11)).foregroundColor(Color(hex: "#15803D"))
+                }
+                Spacer()
+                if enabled {
+                    filled(tr("src_turn_off"), primary: false) { engine.setQuotaProvider(provider, enabled: false) }
+                } else if provider.isAvailable {
+                    filled(tr("src_turn_on"), primary: true) { engine.setQuotaProvider(provider, enabled: true) }
+                }
+            }
+            if enabled {
+                let numbers = usage(provider)
+                let note = engine.quotaInfo(for: provider)?.note.map(translated)
+                wrapped(numbers.isEmpty ? note ?? tr(provider == .codex ? "src_codex_wait" : "src_reading") : numbers, size: 11)
+            } else if provider.isAvailable {
+                wrapped(tr(provider == .codex ? "src_line_codex" : "src_line"), size: 11)
+            } else if provider.onlyNeedsFirstUse {
+                wrapped(tr("src_codex_wait"), size: 11)
+            } else {
+                wrapped(tr("src_need"), size: 11).foregroundColor(Color(hex: "#B45309"))
+                filled(tr("src_install"), primary: true) {
+                    copy(provider.rawValue, tr("src_prompt", ["tool": provider.toolName]))
+                }
+                wrapped(tr("src_install_note"), size: 10.5).foregroundColor(.secondary)
+                if copied == provider.rawValue { nextStep }
+            }
+            Button((open ? "▾ " : "▸ ") + tr("details")) { openDetails.formSymmetricDifference([provider.rawValue]) }
+                .buttonStyle(.plain)
+                .font(.system(size: 10.5))
+                .foregroundColor(Color(hex: "#2563EB"))
+            if open { wrapped(provider.explanation, size: 10.5).foregroundColor(.secondary) }
+        }
+        .padding(9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.18)))
     }
 }

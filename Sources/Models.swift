@@ -8,9 +8,9 @@ enum PetSizePreset: String, CaseIterable, Codable {
 
     var displayName: String {
         switch self {
-        case .small: return L("小", "Small")
-        case .medium: return L("中", "Medium")
-        case .large: return L("大", "Large")
+        case .small: return tr("small")
+        case .medium: return tr("medium")
+        case .large: return tr("large")
         }
     }
 
@@ -79,12 +79,12 @@ enum PetAccessory: String, CaseIterable, Identifiable, Codable {
 
     var displayName: String {
         switch self {
-        case .none: return L("无饰品", "None")
-        case .crown: return L("像素小皇冠", "Crown")
-        case .headphones: return L("头戴耳机", "Headphones")
-        case .sprout: return L("头顶小嫩芽", "Sprout")
-        case .bow: return L("可爱蝴蝶结", "Bow")
-        case .shades: return L("酷酷墨镜", "Shades")
+        case .none: return tr("acc_none")
+        case .crown: return tr("acc_crown")
+        case .headphones: return tr("acc_headphones")
+        case .sprout: return tr("acc_sprout")
+        case .bow: return tr("acc_bow")
+        case .shades: return tr("acc_shades")
         }
     }
 }
@@ -102,13 +102,13 @@ enum PetColorTint: String, CaseIterable, Identifiable, Codable {
 
     var displayName: String {
         switch self {
-        case .original: return L("默认原色", "Original")
-        case .coral: return L("珊瑚橘", "Coral")
-        case .mint: return L("薄荷绿", "Mint")
-        case .sky: return L("晴空蓝", "Sky")
-        case .violet: return L("星夜紫", "Violet")
-        case .gold: return L("柠檬金", "Gold")
-        case .sakura: return L("樱花粉", "Sakura")
+        case .original: return tr("tint_original")
+        case .coral: return tr("tint_coral")
+        case .mint: return tr("tint_mint")
+        case .sky: return tr("tint_sky")
+        case .violet: return tr("tint_violet")
+        case .gold: return tr("tint_gold")
+        case .sakura: return tr("tint_sakura")
         }
     }
 
@@ -248,13 +248,13 @@ enum AgentWorkState: String, Codable, Equatable {
 
     var label: String {
         switch self {
-        case .working: return L("干活中", "Working")
-        case .thinking: return L("思考中", "Thinking")
-        case .approval: return L("求审批!", "Approve!")
-        case .stuck: return L("卡住了", "Stuck")
-        case .waitingReply: return L("等你回复", "Your turn")
-        case .idle: return L("摸鱼中", "Idle")
-        case .offline: return L("休眠中", "Asleep")
+        case .working: return tr("working")
+        case .thinking: return tr("thinking")
+        case .approval: return tr("approval")
+        case .stuck: return tr("stuck")
+        case .waitingReply: return tr("waiting_reply")
+        case .idle: return tr("idle")
+        case .offline: return tr("offline")
         }
     }
 
@@ -316,13 +316,13 @@ struct QuotaWindow: Codable, Equatable {
 
     /// Quota files store Chinese period labels; translate them for display.
     var displayLabel: String {
-        isChinese ? label : label.replacingOccurrences(of: "周", with: "Week").replacingOccurrences(of: "月", with: "Month")
+        label.replacingOccurrences(of: "周", with: tr("q_week")).replacingOccurrences(of: "月", with: tr("q_month"))
     }
 
     var resetDisplay: String {
         guard let resetsAt else { return resetText ?? "" }
         let mins = Int(resetsAt - Date().timeIntervalSince1970) / 60
-        if mins <= 0 { return L("已重置", "reset") }
+        if mins <= 0 { return tr("q_reset") }
         if mins < 60 { return "\(mins)m" }
         if mins < 1440 { return "\(mins / 60)h \(mins % 60)m" }
         return "\(mins / 1440)d \(mins % 1440 / 60)h"
@@ -352,9 +352,9 @@ struct QuotaInfo: Codable, Equatable {
         guard let updatedAt else { return "" }
         let date = Date(timeIntervalSince1970: updatedAt)
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: isChinese ? "zh_CN" : "en_US")
-        formatter.dateFormat = Calendar.current.isDateInToday(date) ? "HH:mm" : L("M月d日 HH:mm", "MMM d HH:mm")
-        return L("更新于 \(formatter.string(from: date))（\(relativeAge(since: updatedAt))）", "Updated \(formatter.string(from: date)) (\(relativeAge(since: updatedAt)))")
+        formatter.locale = Locale(identifier: Lang.current)
+        formatter.setLocalizedDateFormatFromTemplate(Calendar.current.isDateInToday(date) ? "Hm" : "MMMdHm")
+        return tr("q_updated", ["time": formatter.string(from: date), "ago": relativeAge(since: updatedAt)])
     }
 
     /// Older than a day: pushed or manual numbers that nobody has refreshed lately.
@@ -365,10 +365,10 @@ struct QuotaInfo: Codable, Equatable {
 
     private func relativeAge(since updatedAt: TimeInterval) -> String {
         let mins = Int(Date().timeIntervalSince1970 - updatedAt) / 60
-        if mins < 1 { return L("刚刚", "just now") }
-        if mins < 60 { return L("\(mins) 分钟前", "\(mins) min ago") }
-        if mins < 1440 { return L("\(mins / 60) 小时前", "\(mins / 60) h ago") }
-        return L("\(mins / 1440) 天前", "\(mins / 1440) d ago")
+        if mins < 1 { return tr("now") }
+        if mins < 60 { return tr("min_ago", ["n": mins]) }
+        if mins < 1440 { return tr("h_ago", ["n": mins / 60]) }
+        return tr("d_ago", ["n": mins / 1440])
     }
 }
 
@@ -408,9 +408,9 @@ enum DeskBackgroundStyle: String, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .transparent: return L("透明", "Clear")
-        case .frosted: return L("毛玻璃", "Frosted")
-        case .darkCard: return L("深色", "Dark")
+        case .transparent: return tr("bg_transparent")
+        case .frosted: return tr("bg_frosted")
+        case .darkCard: return tr("bg_dark")
         }
     }
 }

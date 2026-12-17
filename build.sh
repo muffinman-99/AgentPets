@@ -48,6 +48,8 @@ fi
 
 mkdir -p "$CONTENTS_DIR/Resources"
 cp "$PROJECT_DIR/scripts/agent-pets-report.py" "$CONTENTS_DIR/Resources/agent-pets-report.py"
+mkdir -p "$CONTENTS_DIR/Resources/lang"
+cp "$PROJECT_DIR"/windows/lang/*.json "$CONTENTS_DIR/Resources/lang/"
 cp "$PROJECT_DIR/SETUP_FOR_AGENTS.md" "$CONTENTS_DIR/Resources/SETUP_FOR_AGENTS.md"
 
 cat > "$CONTENTS_DIR/Info.plist" << 'EOF'

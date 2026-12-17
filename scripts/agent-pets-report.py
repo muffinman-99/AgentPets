@@ -42,15 +42,21 @@ STATE_PRIORITY = {
 
 
 def is_chinese() -> bool:
-    """Follow the system language, like the app. AGENTPETS_LANG=zh|en overrides."""
+    """Follow the app's language choice, else the system. AGENTPETS_LANG=zh|en overrides.
+    Only Simplified Chinese is written here; the app translates the English sentences into other languages."""
     lang = os.environ.get("AGENTPETS_LANG", "")
-    if not lang:
+    prefs = Path.home() / "Library" / "Preferences"
+    for plist, key in (("com.agentpets.app.plist", "AgentPets.language"), (".GlobalPreferences.plist", "AppleLanguages")):
+        if lang:
+            break
         try:
-            with open(Path.home() / "Library" / "Preferences" / ".GlobalPreferences.plist", "rb") as f:
-                lang = plistlib.load(f)["AppleLanguages"][0]
+            with open(prefs / plist, "rb") as f:
+                value = plistlib.load(f)[key]
+            lang = value[0] if isinstance(value, list) else value
         except Exception:
-            lang = os.environ.get("LANG", "")
-    return lang.startswith("zh")
+            pass
+    lang = lang or os.environ.get("LANG", "")
+    return lang.startswith("zh") and not any(tag in lang for tag in ("Hant", "TW", "HK", "MO"))
 
 
 def T(zh: str, en: str) -> str:

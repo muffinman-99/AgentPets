@@ -13,7 +13,7 @@ AgentPets is a zero-dependency native macOS (14+) SwiftUI + AppKit menu-bar & fl
 ```text
 AgentPets/
 ├── Sources/
-│   ├── L10n.swift            # L("中文", "English"): wrap every user-visible string; reporter uses T() the same way
+│   ├── L10n.swift            # tr("id"): every user-visible string lives in windows/lang/*.json (16 languages, shared with Windows); reporter writes zh/en, translated() matches rep_* ids
 │   ├── Models.swift          # AgentID (11 agents), AgentWorkState (7 states), PetAccessory (6), PetColorTint (7), PetSizePreset (S/M/L), DeskBackgroundStyle (3), QuotaInfo, HookStatusPayload
 │   ├── PixelArt.swift        # 16×16 ASCII pixel sprites (SpriteLibrary), built-in CLI visor, accessory overlays, 8-bit status bubbles, solid grayscale offline filter
 │   ├── ProcessMonitor.swift  # First-launch auto-detection (detectInstalledAgents) + live NSWorkspace & libproc CPU delta polling

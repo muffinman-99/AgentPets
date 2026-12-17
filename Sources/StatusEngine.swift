@@ -281,14 +281,14 @@ final class StatusEngine: ObservableObject {
                 let now = Date().timeIntervalSince1970
                 if payload.state == "approval" || payload.state == "stuck" || payload.state == "waiting_reply" {
                     payload.state = "idle"
-                    payload.task = L("已确认处理", "Acknowledged")
+                    payload.task = tr("ack_task")
                     payload.updatedAt = now
                 }
                 if var sessions = payload.sessions {
                     for (sid, var entry) in sessions {
                         if entry.state == "approval" || entry.state == "stuck" || entry.state == "waiting_reply" {
                             entry.state = "idle"
-                            entry.task = L("已确认处理", "Acknowledged")
+                            entry.task = tr("ack_task")
                             entry.updatedAt = now
                             sessions[sid] = entry
                         }
@@ -309,8 +309,8 @@ final class StatusEngine: ObservableObject {
         let payload = HookStatusPayload(
             agent: target.rawValue,
             state: "approval",
-            task: L("测试审批提醒：等待你确认执行命令", "Test alert: waiting for you to approve a command"),
-            detail: L("这是一条测试提醒，点「跳转」或「已知晓」即可解除。", "This is a test. Press Open or Got it to clear it."),
+            task: tr("test_task"),
+            detail: tr("test_detail"),
             appName: defaultApps(for: target).first,
             pid: nil,
             updatedAt: now.timeIntervalSince1970
@@ -405,11 +405,11 @@ final class StatusEngine: ObservableObject {
                 return AgentSnapshot(
                     id: agent,
                     state: st,
-                    taskSummary: L("演示状态：\(st.label)", "Demo: \(st.label)"),
-                    detailText: L("在菜单栏关闭「演示模式」即恢复", "Turn Demo off in the menu bar to resume"),
+                    taskSummary: tr("demo_task", ["state": st.label]),
+                    detailText: tr("demo_detail"),
                     stateSince: now.addingTimeInterval(-Double((idx + 1) * 19)),
                     lastUpdated: now,
-                    sourceLabel: L("演示模式", "Demo"),
+                    sourceLabel: tr("m_demo"),
                     preferredAppName: defaultApps(for: agent).first,
                     hubInfo: AIHubAgentInfo(),
                     quota: QuotaInfo(updatedAt: now.timeIntervalSince1970, fiveHourPercent: Double((idx * 17 + 28) % 95), fiveHourReset: "2h 15m", weeklyPercent: Double((idx * 13 + 42) % 92), weeklyReset: "3d"),
@@ -433,9 +433,9 @@ final class StatusEngine: ObservableObject {
             let hook = readHookPayload(for: agent)
 
             var state: AgentWorkState = .offline
-            var taskSummary = L("未运行", "Not running")
-            var detailText = L("当前未检测到运行中的进程", "No running process found")
-            var sourceLabel = L("进程检测", "Process scan")
+            var taskSummary = tr("not_running")
+            var detailText = tr("no_process")
+            var sourceLabel = tr("src_scan")
             var preferredApp = proc.detectedAppName
             var lastUpdated = now
 
@@ -448,81 +448,81 @@ final class StatusEngine: ObservableObject {
 
                 if age < 1800 {
                     lastUpdated = hookDate
-                    sourceLabel = L("Hook 实时上报", "Live report")
+                    sourceLabel = tr("src_hook")
                     if let app = hook.appName, !app.isEmpty {
                         preferredApp = app
                     }
 
                     if parsed == .approval && !ackActive {
                         state = .approval
-                        taskSummary = hook.task ?? L("等待你的审批！", "Waiting for your approval!")
-                        detailText = hook.detail ?? L("请切回对应窗口确认权限或审批弹窗", "Switch to the window and answer the prompt")
+                        taskSummary = hook.task.map(translated) ?? tr("wait_approval")
+                        detailText = hook.detail.map(translated) ?? tr("wait_approval_detail")
                     } else if parsed == .stuck && !ackActive {
                         state = .stuck
-                        taskSummary = hook.task ?? L("疑似卡住", "May be stuck")
-                        detailText = hook.detail ?? L("长时间无响应，建议切回查看", "No response for a while, take a look")
+                        taskSummary = hook.task.map(translated) ?? tr("maybe_stuck")
+                        detailText = hook.detail.map(translated) ?? tr("stuck_detail")
                     } else if parsed == .waitingReply {
                         let seen = hasSeenReply(agent: agent, appName: preferredApp, reportedAt: hook.updatedAt)
                         if seen {
                             state = proc.isRunning ? .idle : .offline
-                            taskSummary = proc.isRunning ? L("待命中", "Standing by") : L("已休眠", "Asleep")
-                            detailText = L("上次回复你已看过", "You've seen the last reply")
+                            taskSummary = proc.isRunning ? tr("standing_by") : tr("asleep")
+                            detailText = tr("seen_detail")
                         } else if !ackActive && age < waitingReplyExpireSeconds {
                             state = .waitingReply
-                            taskSummary = hook.task ?? L("已回复，等你回应～", "Replied, your turn")
-                            detailText = hook.detail ?? L("本轮已结束，正在等你下一步指示", "Turn finished, waiting for you")
+                            taskSummary = hook.task.map(translated) ?? tr("reply_task")
+                            detailText = hook.detail.map(translated) ?? tr("reply_detail")
                         } else {
                             state = proc.isRunning ? .idle : .offline
-                            taskSummary = proc.isRunning ? L("待命中", "Standing by") : L("已休眠", "Asleep")
-                            detailText = L("上次回复已超过 15 分钟", "Last reply was over 15 minutes ago")
+                            taskSummary = proc.isRunning ? tr("standing_by") : tr("asleep")
+                            detailText = tr("reply_old")
                         }
                     } else if !ackActive && isAwaitingCommandApproval(hook, now: now) {
                         state = .approval
-                        taskSummary = L("等你允许执行命令", "Waiting for you to allow a command")
-                        detailText = L("命令还没有启动，请切回对应窗口确认", "The command hasn't started; check the window")
+                        taskSummary = tr("pending_wait", ["tool": "run_command"])
+                        detailText = tr("wait_approval_detail")
                     } else if parsed == .working || parsed == .thinking {
                         if age >= stuckSeconds && !proc.isRunning {
                             state = .offline
                         } else if age >= stuckSeconds && !ackActive {
                             state = .stuck
-                            let what = hook.task ?? L("执行中", "working")
-                            taskSummary = L("已停滞 \(Int(age / 60)) 分钟：\(what)", "No progress for \(Int(age / 60)) min: \(what)")
-                            detailText = L("超过 \(stuckThresholdMinutes) 分钟未收到新进展，可能卡在交互确认或长命令上", "Nothing new for over \(stuckThresholdMinutes) min; maybe a prompt or a long command")
+                            let what = hook.task.map(translated) ?? tr("stalled_working")
+                            taskSummary = tr("stalled", ["n": Int(age / 60), "what": what])
+                            detailText = tr("stalled_detail", ["n": stuckThresholdMinutes])
                         } else {
                             state = parsed
-                            taskSummary = hook.task ?? (parsed == .working ? L("执行工具中...", "Running a tool...") : L("思考规划中...", "Thinking..."))
-                            detailText = hook.detail ?? L("上次更新于 \(Int(max(0, age))) 秒前", "Updated \(Int(max(0, age)))s ago")
+                            taskSummary = hook.task.map(translated) ?? (parsed == .working ? tr("running_tool") : tr("planning"))
+                            detailText = hook.detail.map(translated) ?? tr("updated_ago", ["n": Int(max(0, age))])
                         }
                     } else if parsed == .idle {
                         state = proc.isRunning ? .idle : .offline
-                        taskSummary = hook.task ?? (proc.isRunning ? L("待命中", "Standing by") : L("已休眠", "Asleep"))
-                        detailText = hook.detail ?? (proc.isRunning ? L("进程运行中，暂无活动任务", "Running, no active task") : L("最近一次上报为空闲", "Last report was idle"))
+                        taskSummary = hook.task.map(translated) ?? (proc.isRunning ? tr("standing_by") : tr("asleep"))
+                        detailText = hook.detail.map(translated) ?? (proc.isRunning ? tr("idle_running") : tr("idle_report"))
                     }
                 }
             }
 
-            if state == .offline || sourceLabel == L("进程检测", "Process scan") {
+            if state == .offline || sourceLabel == tr("src_scan") {
                 if proc.isBusy {
                     state = .working
-                    taskSummary = hub.claimedTaskTitle ?? L("活跃运行中", "Busy")
+                    taskSummary = hub.claimedTaskTitle ?? tr("busy")
                     let name = proc.detectedAppName ?? agent.displayName
-                    detailText = L("检测到 \(name) 进程高活跃（\(proc.pidCount) 个进程）", "\(name) is busy (\(proc.pidCount) processes)")
-                    sourceLabel = L("进程活跃检测", "Activity scan")
+                    detailText = tr("busy_detail", ["name": name, "n": proc.pidCount])
+                    sourceLabel = tr("src_busy")
                 } else if proc.isRunning {
                     state = .idle
-                    taskSummary = L("运行中 · 待命", "Running · standing by")
+                    taskSummary = tr("open_task")
                     let name = proc.detectedAppName ?? agent.displayName
-                    detailText = L("\(name) 已打开，当前处于空闲状态", "\(name) is open and idle")
-                    sourceLabel = L("进程检测", "Process scan")
+                    detailText = tr("open_detail", ["name": name])
+                    sourceLabel = tr("src_scan")
                 }
             }
 
             if hub.isClaimExpired && !ackActive && state != .approval && (agent == .claudeCli || agent == .agyApp || agent == .codex || agent == .muse) {
                 state = .stuck
-                taskSummary = L("AI_Hub 任务超 2h 未更新", "AI_Hub task not updated for 2h")
+                taskSummary = tr("hub_task")
                 let claim = hub.claimedTaskTitle ?? ""
-                detailText = L("认领任务「\(claim)」超过 2 小时无进展", "Claimed task \"\(claim)\" has had no update for 2h")
-                sourceLabel = L("AI_Hub 任务板", "AI_Hub board")
+                detailText = tr("hub_detail", ["claim": claim])
+                sourceLabel = tr("src_hub")
             }
 
             if previousStates[agent] != state {
@@ -622,10 +622,24 @@ final class StatusEngine: ObservableObject {
             if let data = try? Data(contentsOf: file),
                let info = try? JSONDecoder().decode(QuotaInfo.self, from: data),
                !info.rows.isEmpty || info.note != nil {
-                return info
+                var shown = info
+                shown.note = info.note.map(translated)
+                return shown
             }
         }
         return nil
+    }
+
+    func setLanguage(_ code: String) {
+        objectWillChange.send()
+        Lang.choose(code)
+        refreshNow()
+    }
+
+    /// What the last query of one source returned, for the setup window.
+    func quotaInfo(for provider: QuotaProvider) -> QuotaInfo? {
+        guard let data = try? Data(contentsOf: quotaDir.appendingPathComponent("\(provider.rawValue).json")) else { return nil }
+        return try? JSONDecoder().decode(QuotaInfo.self, from: data)
     }
 
     // MARK: - Quota refresh
@@ -689,8 +703,8 @@ final class StatusEngine: ObservableObject {
         }
 
         let title = (snapshot.state == .approval)
-            ? L("\(snapshot.id.displayName) 需要你的审批！", "\(snapshot.id.displayName) needs your approval!")
-            : L("\(snapshot.id.displayName) 疑似卡住了", "\(snapshot.id.displayName) may be stuck")
+            ? tr("n_approval", ["name": snapshot.id.displayName])
+            : tr("n_stuck", ["name": snapshot.id.displayName])
         sendNotification(title: title, body: snapshot.taskSummary)
     }
 
@@ -702,7 +716,7 @@ final class StatusEngine: ObservableObject {
             sound.volume = 0.35
             sound.play()
         }
-        sendNotification(title: L("\(snapshot.id.displayName) 正在等你回复", "\(snapshot.id.displayName) is waiting for you"), body: snapshot.taskSummary)
+        sendNotification(title: tr("n_reply", ["name": snapshot.id.displayName]), body: snapshot.taskSummary)
     }
 
     private func sendNotification(title: String, body: String) {

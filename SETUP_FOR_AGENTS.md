@@ -47,7 +47,7 @@ A welcome window also opens. They can close it; you are doing the setup.
 Agents already running may need to be restarted before their status shows.
 
 ## Step 4 — Choose pets
-Ask which AI tools they actually use. They pick pets in the ✦ menu → 装扮 (the pet workshop: show/hide, colours, accessories). The app follows the system language (Chinese, otherwise English); in Chinese the menu item is 装扮, in English "Customize".
+Ask which AI tools they actually use. They pick pets in the ✦ menu → 装扮 (the pet workshop: show/hide, colours, accessories). The app follows the system language (16 languages; change it under the ✦ menu → Language); in Chinese the menu item is 装扮, in English "Customize".
 
 ## Step 5 — Usage bars (optional, OFF by default)
 Ask: "Do you want to see how much of your usage limit is left?" Explain each source before turning it on, and only for tools `--doctor` reports as available:
